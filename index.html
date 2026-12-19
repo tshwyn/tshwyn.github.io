@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0f5132">
+  <title>إدارة التشوين</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="إدارة التشوين">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <div class="loading">جارٍ التحميل…</div>
+  </div>
+  <div id="toast" class="toast"></div>
+  <div id="overlay" class="overlay" onclick="closeModal()"></div>
+  <div id="modal" class="modal"></div>
+  <button id="install-btn" type="button" hidden>ثبّت التطبيق على الشاشة</button>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script src="pin.js"></script>
+  <script>
+  (function () {
+    var deferred = null;
+    var btn = document.getElementById('install-btn');
+    function standalone() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+             window.navigator.standalone === true;
+    }
+    function hide() { if (btn) btn.hidden = true; }
+    function show() { if (btn && !standalone()) btn.hidden = false; }
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferred = e;
+      show();
+    });
+    window.addEventListener('appinstalled', function () { deferred = null; hide(); });
+    if (btn) {
+      btn.style.cssText = 'position:fixed;inset-inline:16px;bottom:72px;z-index:60;padding:14px;border:0;border-radius:14px;' +
+        'background:#0f5132;color:#fff;font:inherit;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.18)';
+      btn.addEventListener('click', function () {
+        if (!deferred) { hide(); return; }
+        var p = deferred.prompt();
+        var done = function () { deferred = null; hide(); };
+        if (p && p.then) p.then(done, done); else done();
+      });
+    }
+    if (standalone()) hide();
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').then(function (r) {
+          if (r && r.update) r.update();
+        }).catch(function () {});
+      });
+    }
+  })();
+  </script>
+</body>
+</html>
