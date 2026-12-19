@@ -689,13 +689,9 @@ function screenPurchase() {
     '<label>الصنف</label><select id="pu-item" onchange="purchaseItemChange()">' +
     items.map(function (i) { return '<option value="' + esc(i['كود الصنف']) + '">' + esc(i['الاسم']) + '</option>'; }).join('') +
     '</select>' +
-    '<div class="row3"><div><label>وحدة الشراء</label><select id="pu-unit"></select></div>' +
-    '<div><label>الكمية</label><input id="pu-qty" type="number" inputmode="decimal" step="any"></div>' +
+    '<div class="row3"><div><label>وحدة الشراء</label><select id="pu-unit" onchange="purchaseLoadCalc()"></select></div>' +
+    '<div><label>الكمية</label><input id="pu-qty" type="number" inputmode="decimal" step="any" oninput="purchaseLoadCalc()"></div>' +
     '<div><label>سعر الوحدة</label><input id="pu-price" type="number" inputmode="decimal" step="any"></div></div>' +
-    '<div class="hint">استلام نقلة؟ سجّل عدد العربيات والنظام يحسب المتر.</div>' +
-    '<div class="row3"><div><label>جرار</label><input id="pu-v-jarrar" type="number" inputmode="decimal" step="any" oninput="purchaseLoadCalc()"></div>' +
-    '<div><label>عزاقة</label><input id="pu-v-azzaqa" type="number" inputmode="decimal" step="any" oninput="purchaseLoadCalc()"></div>' +
-    '<div><label>كاريتة</label><input id="pu-v-kareta" type="number" inputmode="decimal" step="any" oninput="purchaseLoadCalc()"></div></div>' +
     '<div class="row2"><div><label>سعر النقلة (إجمالي)</label><input id="pu-loadprice" type="number" inputmode="decimal" step="any" oninput="purchaseLoadCalc()"></div>' +
     '<div><label>تكلفة المتر</label><input id="pu-metercost" readonly></div></div>' +
     '<div class="hint" id="pu-load-hint"></div>' +
@@ -759,38 +755,28 @@ function purchaseItemChange() {
   document.getElementById('pu-avail').value = stockText(item, bal);
 }
 
-/* استلام نقلة: عدد العربيات × معامل الوحدة = متر */
+/* تكلفة النقلة: سعر النقلة ÷ عدد الأمتار = تكلفة المتر (وتُقترح كسعر للوحدة) */
 function purchaseLoadCalc() {
   var item = findItem(document.getElementById('pu-item').value);
   if (!item) return;
-  var pairs = [['pu-v-jarrar', 'جرار'], ['pu-v-azzaqa', 'عزاقة'], ['pu-v-kareta', 'كاريتة']];
-  var total = 0, parts = [];
-  for (var i = 0; i < pairs.length; i++) {
-    var el = document.getElementById(pairs[i][0]);
-    var c = el ? num(el.value) : 0;
-    if (!(c > 0)) continue;
-    var m = q4(c * unitFactor(item, pairs[i][1]));
-    total = q4(total + m);
-    parts.push(fmt(c) + ' ' + pairs[i][1] + ' = ' + fmt(m));
-  }
-  var box = document.getElementById('pu-load-hint');
-  if (!box) return;
-  if (!parts.length) { box.textContent = ''; }
-  else box.textContent = parts.join(' + ') + ' — إجمالي ' + fmt(total) + ' ' + item['وحدة المخزون'];
   var q = document.getElementById('pu-qty'), u = document.getElementById('pu-unit');
-  if (parts.length) {
-    if (q) q.value = total;
-    if (u) u.value = item['وحدة المخزون'];
-  }
+  var qty = q ? num(q.value) : 0;
+  var unit = u && u.value ? u.value : item['وحدة المخزون'];
+  var meters = q4(qty * unitFactor(item, unit));
   var lp = document.getElementById('pu-loadprice');
-  var mc = document.getElementById('pu-metercost');
   var loadPrice = lp ? num(lp.value) : 0;
-  var meters = total > 0 ? total : num(q ? q.value : 0) * unitFactor(item, u ? u.value : item['وحدة المخزون']);
-  if (mc) mc.value = (loadPrice > 0 && meters > 0) ? fmt(q4(loadPrice / meters)) : '';
-  if (loadPrice > 0 && meters > 0) {
+  var perMeter = (loadPrice > 0 && meters > 0) ? q4(loadPrice / meters) : 0;
+  var mc = document.getElementById('pu-metercost');
+  if (mc) mc.value = perMeter ? fmt(perMeter) : '';
+  var box = document.getElementById('pu-load-hint');
+  if (box) {
+    box.textContent = meters > 0
+      ? ('الكمية = ' + fmt(meters) + ' ' + item['وحدة المخزون'] + (perMeter ? ' — تكلفة المتر ' + fmt(perMeter) : ''))
+      : '';
+  }
+  if (loadPrice > 0 && qty > 0) {
     var pr = document.getElementById('pu-price');
-    if (pr) pr.value = q4(loadPrice / meters);
-    box.textContent += ' — تكلفة المتر ' + fmt(q4(loadPrice / meters));
+    if (pr) pr.value = q4(loadPrice / qty);
   }
 }
 
