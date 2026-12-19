@@ -692,9 +692,10 @@ function screenPurchase() {
     '<div class="row3"><div><label>وحدة الشراء</label><select id="pu-unit" onchange="purchaseLoadCalc()"></select></div>' +
     '<div><label>الكمية</label><input id="pu-qty" type="number" inputmode="decimal" step="any" oninput="purchaseLoadCalc()"></div>' +
     '<div><label>سعر الوحدة</label><input id="pu-price" type="number" inputmode="decimal" step="any"></div></div>' +
+    '<div id="pu-loadbox" style="display:none">' +
     '<div class="row2"><div><label>سعر النقلة (إجمالي)</label><input id="pu-loadprice" type="number" inputmode="decimal" step="any" oninput="purchaseLoadCalc()"></div>' +
     '<div><label>تكلفة المتر</label><input id="pu-metercost" readonly></div></div>' +
-    '<div class="hint" id="pu-load-hint"></div>' +
+    '<div class="hint" id="pu-load-hint"></div></div>' +
     '<div class="row2"><div><label>الموقع</label><select id="pu-loc">' +
     locs.map(function (l) { return '<option value="' + esc(l['كود الموقع']) + '">' + esc(l['الاسم']) + '</option>'; }).join('') +
     '</select></div><div><label>الرصيد الحالي</label><input id="pu-avail" readonly></div></div>' +
@@ -739,20 +740,60 @@ function purchaseMaterials() {
   return q4(t);
 }
 
+function purchaseUnits(item) {
+  var units = item['الوحدات'] || [];
+  var cat = String(item['التصنيف'] || '') + ' ' + String(item['الاسم'] || '');
+  var has = function (n) {
+    for (var i = 0; i < units.length; i++) if (units[i]['الوحدة'] === n) return true;
+    return false;
+  };
+  var pick = function (names) { return names.filter(has); };
+  var out = [];
+  if (/أسمنت|جبس/.test(cat)) out = pick(['طن', 'شيكارة']);
+  else if (/رمل|زلط/.test(cat)) out = pick([item['وحدة المخزون']]);
+  else if (/بلوك|طوب/.test(cat)) out = pick(['ألف']);
+  if (!out.length) out = units.map(function (u) { return u['الوحدة']; });
+  return out;
+}
+
+function purchaseUnitLabel(item, unit) {
+  var cat = String(item['التصنيف'] || '') + ' ' + String(item['الاسم'] || '');
+  if (unit === 'ألف' && /بلوك/.test(cat)) return 'ألف بلوكة';
+  if (unit === 'ألف' && /طوب/.test(cat)) return 'ألف طوبة';
+  return unit;
+}
+
+function purchaseIsSandGravel(item) {
+  var cat = String(item['التصنيف'] || '') + ' ' + String(item['الاسم'] || '');
+  return /رمل|زلط/.test(cat);
+}
+
 function purchaseItemChange() {
   var item = findItem(document.getElementById('pu-item').value);
   if (!item) return;
   var sel = document.getElementById('pu-unit');
-  sel.innerHTML = (item['الوحدات'] || []).map(function (u) {
-    return '<option value="' + esc(u['الوحدة']) + '">' + esc(u['الوحدة']) + '</option>';
+  var allowed = purchaseUnits(item);
+  sel.innerHTML = allowed.map(function (u) {
+    return '<option value="' + esc(u) + '">' + esc(purchaseUnitLabel(item, u)) + '</option>';
   }).join('');
-  sel.value = defaultUnit(item, 'purchase');
+  var def = defaultUnit(item, 'purchase');
+  sel.value = allowed.indexOf(def) >= 0 ? def : allowed[0];
   document.getElementById('pu-price').value = num(item['آخر سعر شراء']) || '';
   if (item['الموقع الافتراضي']) document.getElementById('pu-loc').value = item['الموقع الافتراضي'];
   var loc = document.getElementById('pu-loc').value;
   var bal = 0, arr = item['الأرصدة'] || [];
   for (var i = 0; i < arr.length; i++) if (arr[i].loc === loc) bal = arr[i].qty;
   document.getElementById('pu-avail').value = stockText(item, bal);
+  var box = document.getElementById('pu-loadbox');
+  if (box) box.style.display = purchaseIsSandGravel(item) ? '' : 'none';
+  var lp = document.getElementById('pu-loadprice'), mc = document.getElementById('pu-metercost'), hint = document.getElementById('pu-load-hint');
+  if (!purchaseIsSandGravel(item)) {
+    if (lp) lp.value = '';
+    if (mc) mc.value = '';
+    if (hint) hint.textContent = '';
+  } else {
+    purchaseLoadCalc();
+  }
 }
 
 /* تكلفة النقلة: سعر النقلة ÷ عدد الأمتار = تكلفة المتر (وتُقترح كسعر للوحدة) */
