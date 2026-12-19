@@ -1,5 +1,5 @@
 /* service worker: تثبيت التطبيق + تشغيل أساسي بدون نت. بيانات التشغيل لا تُخزَّن أبدًا. */
-const CACHE = 'depot-static-v6';
+const CACHE = 'depot-static-v7';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'pin.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', function (e) {
