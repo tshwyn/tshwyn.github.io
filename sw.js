@@ -1,6 +1,6 @@
 /* service worker: تثبيت التطبيق + تشغيل أساسي بدون نت. بيانات التشغيل لا تُخزَّن أبدًا. */
-const CACHE = 'depot-static-v8';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'pin.js', 'manifest.json', 'icon.svg'];
+const CACHE = 'depot-static-v9';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'pin.js', 'manifest.json', 'icon.svg', 'avatar.jpg'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

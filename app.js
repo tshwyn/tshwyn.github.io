@@ -126,6 +126,7 @@ function call(action, payload) {
 var ICONS = {
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   sale: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h3"/>',
+  calc: '<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 6.5h8"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/>',
   purchase: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M12 3v8M8.5 8L12 11.5 15.5 8"/>',
   receipt: '<path d="M2 7h13v10H2z"/><path d="M15 10h4l3 3v4h-7z"/><circle cx="6" cy="19" r="1.6"/><circle cx="17.5" cy="19" r="1.6"/>',
   payment: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 21h18"/>',
@@ -158,7 +159,7 @@ var TITLES = {
   payment: 'سداد لمورد', expense: 'مصروف جديد', stock: 'المخزون', items: 'الأصناف',
   customers: 'العملاء', customer: 'كشف حساب عميل', suppliers: 'الموردون',
   supplier: 'كشف حساب مورد', cash: 'الخزينة والبنوك', reports: 'التقارير',
-  settings: 'الإعدادات', invoice: 'فاتورة', stockmove: 'حركة مخزنية',
+  settings: 'الإعدادات', invoice: 'فاتورة', stockmove: 'حركة مخزنية', calc: 'الحاسبة',
   cashier: 'الكاشير', retail: 'بيع قطاعي بالكيلو'
 };
 
@@ -168,6 +169,7 @@ function tabbar() {
     { k: 'sale', i: 'sale', t: 'بيع' },
     { k: 'purchase', i: 'purchase', t: 'شراء' },
     { k: 'stock', i: 'stock', t: 'المخزون' },
+    { k: 'calc', i: 'calc', t: 'حاسبة' },
     { k: 'reports', i: 'reports', t: 'التقارير' }
   ];
   var h = '<div class="tabbar">';
@@ -179,10 +181,26 @@ function tabbar() {
   return h + '</div>';
 }
 
+function userLabel() {
+  var u = S.user || {};
+  var nm = String(u.name || u.code || '').trim();
+  var rl = String(u.role || '').trim();
+  if (!nm) return rl;
+  if (!rl || rl === nm) return nm;
+  return nm + ' — ' + rl;
+}
+
+var AVATAR_SRC = 'avatar.jpg';
+
+function avatarImg(cls, alt) {
+  return '<img class="' + cls + '" src="' + AVATAR_SRC + '" alt="' + esc(alt || 'صورة التشوين') + '" loading="lazy" ' +
+    'onerror="this.style.display=\'none\'">';
+}
+
 function topbar(title) {
   var name = (S.d.settings && S.d.settings['اسم التشوين']) || 'تشوين مواد البناء';
-  return '<div class="topbar"><div><h1>' + esc(title || TITLES[S.screen] || name) +
-    '</h1><div class="sub">' + esc(S.user ? (S.user.name === S.user.role ? S.user.name : S.user.name + ' — ' + S.user.role) : name) + '</div></div>' +
+  return '<div class="topbar">' + avatarImg('top-avatar', name) + '<div class="grow"><h1>' + esc(title || TITLES[S.screen] || name) +
+    '</h1><div class="sub">' + esc(userLabel() || name) + '</div></div>' +
     '<button onclick="logout()">خروج</button></div>';
 }
 
@@ -208,7 +226,8 @@ function logout() {
 
 /* ---------- الدخول ---------- */
 function screenLogin() {
-  return '<div class="topbar"><div><h1>إدارة التشوين</h1>' +
+  return '<div class="login-brand">' + avatarImg('brand-avatar', 'صورة التشوين') + '</div>' +
+    '<div class="topbar"><div class="grow"><h1>إدارة التشوين</h1>' +
     '<div class="sub">تسجيل الدخول</div></div></div>' +
     '<div class="card"><label>كود المستخدم</label>' +
     '<input id="lg-code" value="U-0001" autocomplete="username">' +
@@ -318,6 +337,7 @@ function screenInvoice() {
   if (!data) return '<div class="card">لا توجد فاتورة</div>';
   var inv = data.invoice, lines = data.lines, st = data.settings || {};
   var h = '<div class="card"><h2>' + esc(st['اسم التشوين'] || 'تشوين مواد البناء') + '</h2>' +
+    (st['رقم تليفون المحل'] ? '<div class="small" dir="ltr">' + esc(st['رقم تليفون المحل']) + '</div>' : '') +
     '<div class="small">فاتورة بيع رقم ' + esc(inv['رقم الفاتورة']) + ' — ' + esc(inv['التاريخ']) + '</div>' +
     '<div class="small">العميل: ' + esc(inv['العميل']) + (data.customer ? ' — ' + esc(data.customer['الهاتف']) : '') + '</div>' +
     '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th>' +
@@ -337,12 +357,152 @@ function screenInvoice() {
     '</div>' +
     '<div class="btn-row" style="margin-top:12px">' +
     '<button class="btn" onclick="window.print()">طباعة / PDF</button>' +
+    (can('sales.create') ? '<button class="btn secondary" onclick="openInvoiceEdit(\'' + esc(inv['رقم الفاتورة']) + '\')">تعديل الفاتورة</button>' : '') +
     '<button class="btn secondary" onclick="go(\'home\')">رجوع</button></div>' +
     '<div class="hint">لحفظ PDF من الهاتف: اضغط طباعة ثم اختر «حفظ كـ PDF».</div></div>';
   return h;
 }
 function trow(k, v, big) {
   return '<div class="r' + (big ? ' big' : '') + '"><span>' + esc(k) + '</span><span class="num">' + esc(v) + '</span></div>';
+}
+
+/* ---------- تعديل فاتورة بيع ---------- */
+var InvEdit = null;
+
+function itemNameOf(code) {
+  var it = findItem(code);
+  return it ? it['الاسم'] : code;
+}
+
+function openInvoiceEdit(no) {
+  call('sales.print', { invoice: no }).then(function (data) {
+    var inv = data.invoice;
+    InvEdit = {
+      inv: no,
+      customer: inv['العميل'],
+      customerName: data.customer ? data.customer['الاسم'] : (inv['العميل'] === 'نقدي' ? 'نقدي' : inv['العميل']),
+      mode: inv['جهة تحمل النقل'] || 'بدون نقل',
+      charge: num(inv['أجرة النقل']),
+      cost: num(inv['تكلفة النقل الفعلية']),
+      discount: num(inv['الخصم']),
+      paid: num(inv['المدفوع']),
+      notes: inv['ملاحظات'] || '',
+      payMethod: inv['طريقة الدفع'] || 'نقدي',
+      lines: (data.lines || []).map(function (l) {
+        return { itemCode: l['كود الصنف'], name: itemNameOf(l['كود الصنف']), unit: l['وحدة البيع'],
+          qty: num(l['الكمية']), price: num(l['سعر الوحدة']), loc: l['الموقع'] };
+      })
+    };
+    go('invoiceEdit');
+  }).catch(function (e) { toast(e.message, true); });
+}
+
+function invoiceEditCapture() {
+  if (!InvEdit) return;
+  for (var i = 0; i < InvEdit.lines.length; i++) {
+    var q = document.getElementById('ie-qty-' + i), pr = document.getElementById('ie-price-' + i);
+    if (q) InvEdit.lines[i].qty = num(q.value);
+    if (pr) InvEdit.lines[i].price = num(pr.value);
+  }
+  var d = document.getElementById('ie-discount'), pa = document.getElementById('ie-paid'), n = document.getElementById('ie-notes');
+  if (d) InvEdit.discount = num(d.value);
+  if (pa) InvEdit.paid = num(pa.value);
+  if (n) InvEdit.notes = n.value;
+}
+
+function invoiceEditAddItem() {
+  var it = findItem(document.getElementById('ie-add-item').value);
+  var sel = document.getElementById('ie-add-unit');
+  if (!it || !sel) return;
+  var units = it['الوحدات'] || [];
+  sel.innerHTML = units.map(function (u) {
+    return '<option value="' + esc(u['الوحدة']) + '">' + esc(u['الوحدة']) + '</option>';
+  }).join('');
+  sel.value = defaultUnit(it, 'sale');
+  var pr = document.getElementById('ie-add-price');
+  if (pr && !pr.value) pr.value = num(it['سعر البيع الافتراضي']) || '';
+}
+
+function invoiceEditAdd() {
+  invoiceEditCapture();
+  var it = findItem(document.getElementById('ie-add-item').value);
+  if (!it) return;
+  var qty = num(document.getElementById('ie-add-qty').value);
+  var price = num(document.getElementById('ie-add-price').value);
+  if (!(qty > 0)) return toast('أدخل كمية صحيحة', true);
+  InvEdit.lines.push({ itemCode: it['كود الصنف'], name: it['الاسم'],
+    unit: document.getElementById('ie-add-unit').value, qty: qty, price: price,
+    loc: it['الموقع الافتراضي'] || '' });
+  render();
+}
+
+function invoiceEditRemove(i) {
+  invoiceEditCapture();
+  InvEdit.lines.splice(i, 1);
+  render();
+}
+
+function screenInvoiceEdit() {
+  if (!can('sales.create')) return '<div class="card">ليس لديك صلاحية تعديل الفواتير</div>';
+  if (!InvEdit) return '<div class="card">لا توجد فاتورة للتعديل</div>';
+  var items = S.d.items || [];
+  var h = '<div class="card"><h2>تعديل الفاتورة ' + esc(InvEdit.inv) + '</h2>' +
+    '<div class="small">العميل: ' + esc(InvEdit.customerName) + '</div>' +
+    '<div class="hint">عدّل الكميات أو الأسعار أو احذف بند، وبعد الحفظ المخزون ورصيد العميل يتظبطوا تلقائيًا.</div>';
+  h += '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th></th></tr>' +
+    (InvEdit.lines.length ? InvEdit.lines.map(function (l, i) {
+      return '<tr><td>' + esc(l.name) + '</td>' +
+        '<td><input id="ie-qty-' + i + '" type="number" inputmode="decimal" step="any" value="' + l.qty + '" style="width:80px"></td>' +
+        '<td>' + esc(l.unit) + '</td>' +
+        '<td><input id="ie-price-' + i + '" type="number" inputmode="decimal" step="any" value="' + l.price + '" style="width:90px"></td>' +
+        '<td><button class="mini red" onclick="invoiceEditRemove(' + i + ')">حذف</button></td></tr>';
+    }).join('') : '<tr><td colspan="5" class="small">مفيش بنود — أضف صنف</td></tr>') +
+    '</table></div>';
+  h += '<h3>إضافة صنف</h3>' +
+    '<div class="row3"><div><label>الصنف</label><select id="ie-add-item" onchange="invoiceEditAddItem()">' +
+    items.map(function (i) { return '<option value="' + esc(i['كود الصنف']) + '">' + esc(i['الاسم']) + '</option>'; }).join('') +
+    '</select></div><div><label>الوحدة</label><select id="ie-add-unit"></select></div>' +
+    '<div><label>الكمية</label><input id="ie-add-qty" type="number" inputmode="decimal" step="any"></div></div>' +
+    '<div class="row2"><div><label>السعر</label><input id="ie-add-price" type="number" inputmode="decimal" step="any"></div>' +
+    '<div><label>&nbsp;</label><button class="btn secondary" onclick="invoiceEditAdd()">إضافة للفاتورة</button></div></div>';
+  h += '<div class="row2"><div><label>الخصم</label><input id="ie-discount" type="number" inputmode="decimal" step="any" value="' + (InvEdit.discount || '') + '"></div>' +
+    '<div><label>المدفوع</label><input id="ie-paid" type="number" inputmode="decimal" step="any" value="' + (InvEdit.paid || '') + '"></div></div>';
+  h += '<div class="row2"><div><label>أجرة النقل المحصلة</label><input id="ie-charge" type="number" inputmode="decimal" step="any" value="' + (InvEdit.charge || '') + '"></div>' +
+    '<div><label>تكلفة النقل الفعلية</label><input id="ie-cost" type="number" inputmode="decimal" step="any" value="' + (InvEdit.cost || '') + '"></div></div>' +
+    '<div class="hint">نمط النقل: ' + esc(InvEdit.mode) + '</div>';
+  h += '<label>ملاحظات</label><input id="ie-notes" value="' + esc(InvEdit.notes) + '">' +
+    '<div class="btn-row" style="margin-top:12px">' +
+    '<button class="btn" onclick="invoiceEditSave()">حفظ التعديل</button>' +
+    '<button class="btn ghost" onclick="openInvoice(\'' + esc(InvEdit.inv) + '\')">رجوع</button></div></div>';
+  setTimeout(function () { invoiceEditAddItem(); }, 0);
+  return h;
+}
+
+function invoiceEditSave() {
+  invoiceEditCapture();
+  var lines = InvEdit.lines.map(function (l) {
+    return { itemCode: l.itemCode, qty: num(l.qty), unit: l.unit, unitPrice: num(l.price), location: l.loc };
+  });
+  if (!lines.length) return toast('الفاتورة لازم يكون فيها صنف واحد على الأقل', true);
+  var ch = document.getElementById('ie-charge'), co = document.getElementById('ie-cost');
+  var no = InvEdit.inv;
+  call('sales.update', {
+    invoice: no, lines: lines, discount: num(InvEdit.discount), paid: num(InvEdit.paid),
+    transport: { mode: InvEdit.mode, charge: ch ? num(ch.value) : InvEdit.charge,
+      cost: co ? num(co.value) : InvEdit.cost, carrier: InvEdit.carrier || '' },
+    payMethod: InvEdit.payMethod, notes: InvEdit.notes
+  }).then(function () {
+    toast('تم تعديل الفاتورة ' + no);
+    InvEdit = null;
+    return loadAll().then(function () { openInvoice(no); });
+  }).catch(function (e) { toast(e.message, true); });
+}
+
+function shopHeader() {
+  var st = S.d.settings || {};
+  var name = st['اسم التشوين'] || 'تشوين مواد البناء';
+  var phone = st['رقم تليفون المحل'] || '';
+  return '<div class="small"><b>' + esc(name) + '</b>' + (phone ? ' — <span dir="ltr">' + esc(phone) + '</span>' : '') + '</div>';
 }
 
 /* ---------- شاشة البيع ---------- */
@@ -1161,9 +1321,9 @@ function screenItems() {
         esc(i['التصنيف']) + '</div></td><td>' + esc(i['وحدة المخزون']) + '</td>' +
         '<td class="num">' + fmt(i['سعر البيع الافتراضي']) + '</td>' +
         '<td>' + (hid ? '<span class="small">مخفي</span>' : '<span class="small">ظاهر</span>') + '</td>' +
-        '<td><span class="link" onclick="openItemForm(\'' + esc(code) + '\')">تعديل</span> · ' +
-        '<span class="link" onclick="toggleHidden(\'' + esc(code) + '\')">' + (hid ? 'إظهار في الكاشير' : 'إخفاء من الكاشير') + '</span> · ' +
-        '<span class="link" style="color:#b02a37" onclick="deleteItemUI(\'' + esc(code) + '\',\'' + esc(i['الاسم']) + '\')">حذف</span></td></tr>';
+        '<td><button class="mini" onclick="openItemForm(\'' + esc(code) + '\')">تعديل</button>' +
+        '<button class="mini" onclick="toggleHidden(\'' + esc(code) + '\')">' + (hid ? 'إظهار' : 'إخفاء') + '</button>' +
+        '<button class="mini red" onclick="deleteItemUI(\'' + esc(code) + '\',\'' + esc(i['الاسم']) + '\')">حذف</button></td></tr>';
     }).join('') + '</table></div></div>';
   return h;
 }
@@ -1295,7 +1455,7 @@ function screenCustomer() {
   setTimeout(function () {
     call('customers.statement', { code: code }).then(function (res) {
       var rows = res.rows || [];
-      var html = '<div class="kpis">' + kpi('العميل', res.customer['الاسم']) +
+      var html = shopHeader() + '<div class="kpis">' + kpi('العميل', res.customer['الاسم']) +
         kpi('المستحق', money(res.balance), res.balance > 0 ? 'warn' : 'good') + '</div>' +
         '<div class="scroll-x" style="margin-top:10px"><table><tr><th>التاريخ</th><th>البيان</th>' +
         '<th>مدين</th><th>دائن</th><th>الرصيد</th></tr>' +
@@ -1317,13 +1477,15 @@ function screenSuppliers() {
   var list = S.d.suppliers || [];
   var h = '<div class="card"><h2>الموردون</h2>' +
     '<button class="btn secondary" onclick="openSupplierForm()">مورد جديد</button>' +
-    '<div class="scroll-x" style="margin-top:10px"><table><tr><th>المورد</th><th>النوع</th>' +
+    '<div class="scroll-x" style="margin-top:10px"><table><tr><th>المورد</th><th>التليفون</th>' +
     '<th>المستحق</th><th></th></tr>' + list.map(function (s) {
       var code = s['كود المورد'];
-      return '<tr><td>' + esc(s['الاسم']) + '<div class="small">' + esc(code) + '</div></td>' +
-        '<td>' + esc(s['النوع']) + '</td><td class="num">' + fmt(s['المستحق']) + '</td>' +
-        '<td><span class="link" onclick="go(\'supplier\',{code:\'' + esc(code) + '\'})">كشف</span> · ' +
-        '<span class="link" style="color:#b02a37" onclick="deleteSupplierUI(\'' + esc(code) + '\',\'' + esc(s['الاسم']) + '\')">حذف</span></td></tr>';
+      return '<tr><td>' + esc(s['الاسم']) + '<div class="small">' + esc(code) + ' — ' + esc(s['النوع']) + '</div></td>' +
+        '<td dir="ltr">' + esc(s['الهاتف'] || '—') + '</td><td class="num">' + fmt(s['المستحق']) + '</td>' +
+        '<td><button class="mini" onclick="go(\'supplier\',{code:\'' + esc(code) + '\'})">كشف</button>' +
+        '<button class="mini" onclick="openSupplierForm(\'' + esc(code) + '\')">تعديل</button>' +
+        '<button class="mini wa" onclick="waSupplier(\'' + esc(code) + '\')">واتساب</button>' +
+        '<button class="mini red" onclick="deleteSupplierUI(\'' + esc(code) + '\',\'' + esc(s['الاسم']) + '\')">حذف</button></td></tr>';
     }).join('') + '</table></div></div>' +
     '<div class="card"><h2>موردون مكررون</h2><div id="dup-box" class="empty">جارٍ التحميل…</div></div>';
   setTimeout(loadDupSuppliers, 0);
@@ -1373,27 +1535,88 @@ function deleteSupplierUI(code, name) {
   }).catch(function (e) { toast(e.message, true); });
 }
 
-function openSupplierForm() {
-  openModal('<h2>مورد جديد</h2>' +
-    '<label>الاسم</label><input id="su-name">' +
-    '<label>الهاتف</label><input id="su-phone" inputmode="tel">' +
-    '<label>النوع</label><select id="su-type"><option>مورد مواد</option><option>ناقل</option><option>خدمات</option></select>' +
-    '<div class="row2"><div><label>رصيد افتتاحي</label><input id="su-open" type="number" step="any"></div>' +
-    '<div><label>العنوان</label><input id="su-address"></div></div>' +
-    '<button class="btn" onclick="saveSupplier()">حفظ</button>' +
+function findSupplier(code) {
+  var list = S.d.suppliers || [];
+  for (var i = 0; i < list.length; i++) if (list[i]['كود المورد'] === code) return list[i];
+  return null;
+}
+
+function openSupplierForm(code) {
+  var sup = code ? findSupplier(code) : null;
+  var types = ['مورد مواد', 'ناقل', 'خدمات'];
+  var cur = sup ? (sup['النوع'] || 'مورد مواد') : 'مورد مواد';
+  if (types.indexOf(cur) < 0) types.push(cur);
+  openModal('<h2>' + (sup ? 'تعديل مورد' : 'مورد جديد') + '</h2>' +
+    '<label>الاسم</label><input id="su-name" value="' + esc(sup ? sup['الاسم'] : '') + '">' +
+    '<label>رقم التليفون</label><input id="su-phone" inputmode="tel" value="' + esc(sup ? sup['الهاتف'] : '') + '">' +
+    '<label>النوع</label><select id="su-type">' + types.map(function (t) {
+      return '<option' + (t === cur ? ' selected' : '') + '>' + esc(t) + '</option>';
+    }).join('') + '</select>' +
+    '<div class="row2"><div><label>رصيد افتتاحي</label><input id="su-open" type="number" step="any" value="' +
+    esc(sup ? num(sup['الرصيد الافتتاحي']) : '') + '"></div>' +
+    '<div><label>العنوان</label><input id="su-address" value="' + esc(sup ? sup['العنوان'] : '') + '"></div></div>' +
+    '<button class="btn" onclick="saveSupplier(\'' + esc(code || '') + '\')">حفظ</button>' +
     '<button class="btn ghost" onclick="closeModal()">إلغاء</button>');
 }
 
-function saveSupplier() {
+function saveSupplier(code) {
   call('suppliers.save', {
+    code: code || '',
     name: document.getElementById('su-name').value,
     phone: document.getElementById('su-phone').value,
     type: document.getElementById('su-type').value,
     openingBalance: num(document.getElementById('su-open').value),
     address: document.getElementById('su-address').value
   }).then(function () {
-    closeModal(); toast('تم إضافة المورد');
+    closeModal(); toast(code ? 'تم تعديل المورد' : 'تم إضافة المورد');
     return loadAll().then(function () { go('suppliers'); });
+  }).catch(function (e) { toast(e.message, true); });
+}
+
+/* ---------- واتساب: كشف حساب جاهز ---------- */
+function waPhone(raw) {
+  var d = String(raw || '').replace(/[^0-9]/g, '');
+  if (!d) return '';
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  if (d.charAt(0) === '0') d = '20' + d.slice(1);
+  return d;
+}
+
+function waOpen(phone, text) {
+  var p = waPhone(phone);
+  if (!p) return toast('مفيش رقم تليفون مسجل', true);
+  window.open('https://wa.me/' + p + '?text=' + encodeURIComponent(text), '_blank');
+}
+
+function waStatementText(sup, res) {
+  var shop = (S.d.settings && S.d.settings['اسم التشوين']) || 'تشوين مواد البناء';
+  var rows = (res && res.rows) || [];
+  var credit = 0, debit = 0;
+  for (var i = 0; i < rows.length; i++) {
+    credit += num(rows[i].credit);
+    debit += num(rows[i].debit);
+  }
+  var bal = num(res ? res.balance : 0);
+  var lines = [];
+  var shopPhone = (S.d.settings && S.d.settings['رقم تليفون المحل']) || '';
+  lines.push('كشف حساب — ' + shop + (shopPhone ? ' (' + shopPhone + ')' : ''));
+  lines.push('المورد: ' + (sup['الاسم'] || ''));
+  lines.push('تاريخ الكشف: ' + new Date().toISOString().slice(0, 10));
+  lines.push('');
+  lines.push('إجمالي المشتريات: ' + fmt(credit) + ' ' + cur());
+  lines.push('إجمالي المسدد: ' + fmt(debit) + ' ' + cur());
+  if (bal > 0) lines.push('المتبقي ليك علينا: ' + fmt(bal) + ' ' + cur());
+  else if (bal < 0) lines.push('المتبقي لينا عليك: ' + fmt(Math.abs(bal)) + ' ' + cur());
+  else lines.push('الحساب مسدد بالكامل ✔');
+  return lines.join('\n');
+}
+
+function waSupplier(code) {
+  var sup = findSupplier(code);
+  if (!sup) return toast('المورد غير موجود', true);
+  if (!sup['الهاتف']) return toast('ضيف رقم تليفون للمورد الأول', true);
+  call('suppliers.statement', { code: code }).then(function (res) {
+    waOpen(sup['الهاتف'], waStatementText(sup, res));
   }).catch(function (e) { toast(e.message, true); });
 }
 
@@ -1402,7 +1625,7 @@ function screenSupplier() {
   setTimeout(function () {
     call('suppliers.statement', { code: code }).then(function (res) {
       var rows = res.rows || [];
-      var html = '<div class="kpis">' + kpi('المورد', res.supplier['الاسم']) +
+      var html = shopHeader() + '<div class="kpis">' + kpi('المورد', res.supplier['الاسم']) +
         kpi('المستحق', money(res.balance), res.balance > 0 ? 'bad' : 'good') + '</div>' +
         '<div class="scroll-x" style="margin-top:10px"><table><tr><th>التاريخ</th><th>البيان</th>' +
         '<th>مدين</th><th>دائن</th><th>الرصيد</th></tr>' +
@@ -1416,7 +1639,13 @@ function screenSupplier() {
       if (box) { box.className = ''; box.innerHTML = html; }
     }).catch(function (e) { toast(e.message, true); });
   }, 0);
-  return '<div class="card"><h2>كشف حساب مورد</h2><div id="st-box" class="empty">جارٍ التحميل…</div></div>';
+  var sup = findSupplier(code);
+  return '<div class="card"><h2>كشف حساب مورد</h2>' +
+    '<div class="btn-row" style="margin-bottom:10px">' +
+    '<button class="btn secondary" onclick="openSupplierForm(\'' + esc(code) + '\')">تعديل المورد</button>' +
+    '<button class="btn secondary" onclick="waSupplier(\'' + esc(code) + '\')">إرسال كشف الحساب واتساب</button></div>' +
+    (sup && sup['الهاتف'] ? '<div class="hint" dir="ltr">' + esc(sup['الهاتف']) + '</div>' : '<div class="hint">مفيش رقم تليفون مسجل</div>') +
+    '<div id="st-box" class="empty">جارٍ التحميل…</div></div>';
 }
 
 /* ---------- الخزينة ---------- */
@@ -1616,10 +1845,11 @@ function row2(k, v, big) {
 function screenSettings() {
   var st = S.d.settings || {};
   var keys = Object.keys(st);
-  var h = '<div class="card"><h2>الإعدادات</h2>';
+  var h = '<div class="card"><h2>الإعدادات</h2>' + avatarImg('set-avatar', 'صورة التشوين') +
+    '<div class="hint" style="text-align:center;margin-bottom:10px">صورة التشوين — تظهر هنا وفي شاشة الدخول والهيدر</div>';
   for (var i = 0; i < keys.length; i++) {
     var k = keys[i];
-    if (k === 'اسم التشوين' || k === 'العملة' || k.indexOf('نقل') >= 0 || k.indexOf('معامل') >= 0 || k.indexOf('لودر') >= 0 ||
+    if (k === 'اسم التشوين' || k === 'العملة' || k.indexOf('تليفون') >= 0 || k.indexOf('نقل') >= 0 || k.indexOf('معامل') >= 0 || k.indexOf('لودر') >= 0 ||
         k.indexOf('المخزون') >= 0 || k.indexOf('الناقل') >= 0 || k.indexOf('التكلفة') >= 0) {
       h += '<label>' + esc(k) + '</label><input id="set-' + i + '" data-key="' + esc(k) + '" value="' + esc(st[k]) + '">';
     }
@@ -1836,13 +2066,288 @@ function quickSave() {
   });
 }
 
+/* ---------- الحاسبة ---------- */
+var CALC_TABS = [
+  { k: 'concrete', t: 'خرسانة' }, { k: 'wall', t: 'مباني' }, { k: 'plaster', t: 'محارة' }
+];
+var Calc = { tab: 'concrete', result: null, inputs: {} };
+
+var CALC_MIX = {
+  '1:2:4': { label: '١ : ٢ : ٤ — عادي', cement: 300, sand: 0.45, gravel: 0.9 },
+  '1:1.5:3': { label: '١ : ١٫٥ : ٣ — مسلح', cement: 350, sand: 0.40, gravel: 0.80 },
+  '1:3:6': { label: '١ : ٣ : ٦ — خفيف', cement: 250, sand: 0.50, gravel: 1.00 }
+};
+var CALC_BRICK = {
+  brick: { label: 'طوب ٢٥×١٢×٦', perM2: 29.6, mortar: 0.022, code: 'BRICK', words: ['طوب'] },
+  blk20: { label: 'بلوك ٢٠×٢٠×٢٠', perM2: 23.1, mortar: 0.018, code: 'BLK-S', words: ['بلوك'] },
+  blk40: { label: 'بلوك ٤٠×٢٠×٢٠', perM2: 11.6, mortar: 0.018, code: 'BLK-L', words: ['بلوك'] }
+};
+var CALC_TILE = {
+  '0.09': { label: '٣٠×٣٠', a: 0.09 }, '0.16': { label: '٤٠×٤٠', a: 0.16 },
+  '0.25': { label: '٥٠×٥٠', a: 0.25 }, '0.36': { label: '٦٠×٦٠', a: 0.36 },
+  '0.72': { label: '٦٠×١٢٠', a: 0.72 }
+};
+
+function calcItem(code, words) {
+  var it = findItem(code);
+  if (it) return it;
+  var items = S.d.items || [];
+  for (var i = 0; i < items.length; i++) {
+    var nm = String(items[i]['الاسم'] || '') + ' ' + String(items[i]['التصنيف'] || '');
+    for (var w = 0; w < (words || []).length; w++) if (nm.indexOf(words[w]) >= 0) return items[i];
+  }
+  return null;
+}
+
+function calcUnit(item, prefer) {
+  if (!item) return prefer || '';
+  var units = item['الوحدات'] || [];
+  for (var i = 0; i < units.length; i++) if (String(units[i]['الوحدة']) === String(prefer)) return prefer;
+  return defaultUnit(item, 'sale');
+}
+
+function calcPrice(item, unit) {
+  if (!item) return 0;
+  var sug = suggestPrice(item, unit);
+  return sug ? num(sug.value) : num(item['سعر البيع الافتراضي']);
+}
+
+function calcLine(label, qty, unit, item) {
+  var u = item ? calcUnit(item, unit) : unit;
+  var price = item ? calcPrice(item, u) : 0;
+  return { label: label, qty: q4(qty), unit: u, itemCode: item ? item['كود الصنف'] : '',
+    itemName: item ? item['الاسم'] : '', price: price, total: q4(qty * price) };
+}
+
+function calcCapture() {
+  var els = document.querySelectorAll('[id^="c-"]');
+  for (var i = 0; i < els.length; i++) Calc.inputs[els[i].id] = els[i].value;
+}
+
+function cv(id, dflt) {
+  var v = Calc.inputs[id];
+  if (v === undefined || v === '') v = (dflt === undefined ? '' : dflt);
+  return esc(v);
+}
+
+function csel(id, val, dflt) {
+  var cur = (Calc.inputs[id] === undefined || Calc.inputs[id] === '') ? dflt : Calc.inputs[id];
+  return String(cur) === String(val) ? ' selected' : '';
+}
+
+function calcVal(id, dflt) {
+  var el = document.getElementById(id);
+  var v = el ? el.value : '';
+  return v === '' ? num(dflt) : num(v);
+}
+
+function calcRaw(id, dflt) {
+  var el = document.getElementById(id);
+  var v = el ? el.value : '';
+  return v === '' ? (dflt || '') : v;
+}
+
+function calcSetTab(k) {
+  Calc.tab = k;
+  if (!CALC_TABS.filter(function (x) { return x.k === Calc.tab; }).length) Calc.tab = 'concrete';
+  Calc.result = null;
+  render();
+}
+
+function calcRun() {
+  calcCapture();
+  var r = { title: '', vol: 0, lines: [], notes: [], warn: '' };
+  var cementItem = calcItem('CEM', ['أسمنت', 'اسمنت']);
+  var sandItem = calcItem('SAND', ['رمل']);
+
+  if (Calc.tab === 'concrete') {
+    var l = calcVal('c-l'), w = calcVal('c-w'), t = calcVal('c-t') / 100;
+    var vol = q4(l * w * t);
+    var mix = CALC_MIX[calcRaw('c-mix', '1:2:4')] || CALC_MIX['1:2:4'];
+    if (!(vol > 0)) return toast('أدخل الأبعاد', true);
+    var kg = q4(vol * mix.cement);
+    var bags = q4(kg / 50);
+    r.title = 'صبة خرسانة ' + fmt(vol) + ' م³ — خلطة ' + mix.label;
+    r.vol = vol;
+    r.lines.push(calcLine('أسمنت', bags, 'شيكارة', cementItem));
+    r.lines.push(calcLine('رملة', q4(vol * mix.sand), 'م³', sandItem));
+    r.lines.push(calcLine('زلط', q4(vol * mix.gravel), 'م³', calcItem('ZALAT', ['زلط'])));
+    r.notes.push('مياه حوالي ' + fmt(q4(kg * 0.5)) + ' لتر (نصف وزن الأسمنت).');
+  }
+
+  if (Calc.tab === 'wall') {
+    var lw = calcVal('c-l'), wh = calcVal('c-h'), open = calcVal('c-open');
+    var area = q4(Math.max(0, lw * wh - open));
+    var bt = CALC_BRICK[calcRaw('c-brick', 'brick')] || CALC_BRICK.brick;
+    var waste = calcVal('c-bwaste', 5);
+    if (!(area > 0)) return toast('أدخل أبعاد الحيطة', true);
+    var count = Math.ceil(area * bt.perM2 * (1 + waste / 100));
+    var mortar = q4(area * bt.mortar);
+    var bItem = calcItem(bt.code, bt.words);
+    r.title = 'حيطة ' + fmt(area) + ' م² — ' + bt.label;
+    r.lines.push(calcLine(bt.label, count, 'قطعة', bItem));
+    r.lines.push(calcLine('أسمنت المونة', q4(mortar * 5), 'شيكارة', cementItem));
+    r.lines.push(calcLine('رملة المونة', mortar, 'م³', sandItem));
+    r.notes.push('العدد شامل هالك ' + fmt(waste) + '٪ ومونة تقديرية ' + fmt(mortar) + ' م³.');
+  }
+
+  if (Calc.tab === 'plaster') {
+    var pa = calcVal('c-area'), pt = calcVal('c-thick', 2) / 100;
+    var ratio = calcRaw('c-ratio', '1:4');
+    var kgm = ratio === '1:3' ? 400 : (ratio === '1:5' ? 300 : 350);
+    if (!(pa > 0)) return toast('أدخل مساحة المحارة', true);
+    var mvol = q4(pa * pt);
+    r.title = 'محارة ' + fmt(pa) + ' م² — سمك ' + fmt(pt * 100) + ' سم — خلطة ' + ratio;
+    r.lines.push(calcLine('أسمنت', q4(mvol * kgm / 50), 'شيكارة', cementItem));
+    r.lines.push(calcLine('رملة', q4(mvol * 0.9), 'م³', sandItem));
+    r.notes.push('حجم المونة ' + fmt(mvol) + ' م³ (قبل الهالك — زوّد ١٠٪ لو السطح غير مستوي).');
+  }
+
+  if (Calc.tab === 'steel') {
+    var dia = calcVal('c-dia', 12), len = calcVal('c-len'), cnt = calcVal('c-count');
+    if (!(len > 0 && cnt > 0)) return toast('أدخل الطول والعدد', true);
+    var wpm = q4(dia * dia / 162);
+    var tw = q4(wpm * len * cnt);
+    r.title = 'حديد ' + fmt(dia) + ' مم — ' + fmt(cnt) + ' سيخ × ' + fmt(len) + ' م';
+    r.lines.push({ label: 'وزن الحديد', qty: tw, unit: 'كجم', itemCode: '', itemName: '', price: 0, total: 0 });
+    r.notes.push('الوزن = ' + fmt(wpm) + ' كجم/م × الطول × العدد — يعني ' + fmt(q4(tw / 1000)) + ' طن.');
+    r.notes.push('مفيش صنف حديد مسجّل في البرنامج، فمش هيتحوّل لفاتورة غير لما تضيفه من الأصناف.');
+  }
+
+  if (Calc.tab === 'tiles') {
+    var tl = calcVal('c-tl'), tw2 = calcVal('c-tw');
+    var tarea = q4(tl * tw2);
+    var tile = CALC_TILE[calcRaw('c-tile', '0.36')] || CALC_TILE['0.36'];
+    var twaste = calcVal('c-twaste', 10), box = calcVal('c-box', 1.44);
+    if (!(tarea > 0)) return toast('أدخل أبعاد المكان', true);
+    var need = q4(tarea * (1 + twaste / 100));
+    r.title = 'سيراميك ' + fmt(tarea) + ' م² — بلاطة ' + tile.label;
+    r.lines.push({ label: 'عدد البلاطات', qty: Math.ceil(need / tile.a), unit: 'بلاطة', itemCode: '', itemName: '', price: 0, total: 0 });
+    if (box > 0) r.lines.push({ label: 'عدد الكراتين', qty: Math.ceil(need / box), unit: 'كرتونة', itemCode: '', itemName: '', price: 0, total: 0 });
+    r.lines.push(calcLine('أسمنت/لاصق', q4(tarea * 0.2), 'شيكارة', cementItem));
+    r.lines.push(calcLine('رملة', q4(tarea * 0.02), 'م³', sandItem));
+    r.notes.push('الكمية شاملة هالك ' + fmt(twaste) + '٪ — الكرتونة بتغطي ' + fmt(box) + ' م².');
+  }
+
+  r.total = 0;
+  for (var i = 0; i < r.lines.length; i++) r.total += num(r.lines[i].total);
+  Calc.result = r;
+  render();
+}
+
+function calcToInvoice() {
+  var r = Calc.result;
+  if (!r) return;
+  var lines = [];
+  for (var i = 0; i < r.lines.length; i++) {
+    var ln = r.lines[i];
+    if (!ln.itemCode) continue;
+    var item = findItem(ln.itemCode);
+    if (!item) continue;
+    var unit = ln.unit || defaultUnit(item, 'sale');
+    var f = unitFactor(item, unit);
+    lines.push({ itemCode: item['كود الصنف'], name: item['الاسم'], unit: unit, qty: q4(ln.qty),
+      price: num(ln.price), total: q4(ln.qty * num(ln.price)), qtyBase: q4(ln.qty * f),
+      baseUnit: item['وحدة المخزون'], loc: item['الموقع الافتراضي'] || '' });
+  }
+  if (!lines.length) return toast('مفيش أصناف في الحاسبة تتحوّل لفاتورة', true);
+  Sale.lines = lines;
+  Sale.clientKey = uuid();
+  go('sale');
+  toast('الكميات اتحوّلت لفاتورة — راجعها واحفظ');
+}
+
+function calcResultCard() {
+  var r = Calc.result;
+  if (!r) return '';
+  var h = '<div class="card calc-res"><h2>النتيجة</h2><div class="small">' + esc(r.title) + '</div>';
+  for (var i = 0; i < r.lines.length; i++) {
+    var l = r.lines[i];
+    h += '<div class="line-item"><div><b>' + esc(l.label) + '</b><div class="small">' + fmt(l.qty) + ' ' + esc(l.unit) +
+      (l.itemCode ? ' × ' + fmt(l.price) + ' = ' + fmt(l.total) + ' ' + esc(cur()) : '') + '</div></div></div>';
+  }
+  if (r.total > 0) {
+    h += '<div class="total-box"><div class="r big"><span>الإجمالي بأسعار التشوين</span><span class="num">' +
+      fmt(r.total) + ' ' + esc(cur()) + '</span></div></div>';
+  }
+  for (var n = 0; n < r.notes.length; n++) h += '<div class="hint">• ' + esc(r.notes[n]) + '</div>';
+  var canInv = false;
+  for (var c = 0; c < r.lines.length; c++) if (r.lines[c].itemCode) canInv = true;
+  if (canInv) h += '<button class="btn" onclick="calcToInvoice()">حوّلها لفاتورة بيع</button>';
+  h += '<button class="btn ghost" onclick="Calc.result=null;render()">مسح النتيجة</button></div>';
+  return h;
+}
+
+function calcBody() {
+  var h = '';
+  if (Calc.tab === 'concrete') {
+    h += '<div class="row3"><div><label>الطول (م)</label><input id="c-l" type="number" inputmode="decimal" step="any" value="' + cv('c-l') + '"></div>' +
+      '<div><label>العرض (م)</label><input id="c-w" type="number" inputmode="decimal" step="any" value="' + cv('c-w') + '"></div>' +
+      '<div><label>السمك (سم)</label><input id="c-t" type="number" inputmode="decimal" step="any" value="' + cv('c-t', '15') + '"></div></div>' +
+      '<label>الخلطة</label><select id="c-mix">' + Object.keys(CALC_MIX).map(function (k) {
+        return '<option value="' + k + '"' + csel('c-mix', k, '1:2:4') + '>' + esc(CALC_MIX[k].label) + '</option>';
+      }).join('') + '</select>' +
+      '<div class="hint">الحساب تقديري: أسمنت + رملة + زلط + مياه لكل متر مكعب.</div>';
+  }
+  if (Calc.tab === 'wall') {
+    h += '<div class="row3"><div><label>الطول (م)</label><input id="c-l" type="number" inputmode="decimal" step="any" value="' + cv('c-l') + '"></div>' +
+      '<div><label>الارتفاع (م)</label><input id="c-h" type="number" inputmode="decimal" step="any" value="' + cv('c-h') + '"></div>' +
+      '<div><label>فتحات (م²)</label><input id="c-open" type="number" inputmode="decimal" step="any" value="' + cv('c-open', '0') + '"></div></div>' +
+      '<label>مقاس الطوبة / البلوكة</label><select id="c-brick">' + Object.keys(CALC_BRICK).map(function (k) {
+        return '<option value="' + k + '"' + csel('c-brick', k, 'brick') + '>' + esc(CALC_BRICK[k].label) + '</option>';
+      }).join('') + '</select>' +
+      '<label>هالك ٪</label><input id="c-bwaste" type="number" inputmode="decimal" step="any" value="' + cv('c-bwaste', '5') + '">' +
+      '<div class="hint">خصم الشبابيك والأبواب بالمساحة (م²) — والعدد شامل الهالك.</div>';
+  }
+  if (Calc.tab === 'plaster') {
+    h += '<div class="row2"><div><label>المساحة (م²)</label><input id="c-area" type="number" inputmode="decimal" step="any" value="' + cv('c-area') + '"></div>' +
+      '<div><label>السمك (سم)</label><input id="c-thick" type="number" inputmode="decimal" step="any" value="' + cv('c-thick', '2') + '"></div></div>' +
+      '<label>الخلطة</label><select id="c-ratio">' +
+      ['1:3', '1:4', '1:5'].map(function (k) {
+        return '<option value="' + k + '"' + csel('c-ratio', k, '1:4') + '>' + k + '</option>';
+      }).join('') + '</select>' +
+      '<div class="hint">أسمنت + رملة للمحارة بسماكة محسوبة.</div>';
+  }
+  if (Calc.tab === 'steel') {
+    h += '<div class="row3"><div><label>القطر (مم)</label><select id="c-dia">' +
+      [8, 10, 12, 14, 16, 18, 20, 25].map(function (d) {
+        return '<option value="' + d + '"' + csel('c-dia', d, '12') + '>' + d + '</option>';
+      }).join('') +
+      '</select></div><div><label>الطول (م)</label><input id="c-len" type="number" inputmode="decimal" step="any" value="' + cv('c-len', '12') + '"></div>' +
+      '<div><label>العدد</label><input id="c-count" type="number" inputmode="decimal" step="any" value="' + cv('c-count') + '"></div></div>' +
+      '<div class="hint">الوزن = القطر² ÷ ١٦٢ × الطول × العدد.</div>';
+  }
+  if (Calc.tab === 'tiles') {
+    h += '<div class="row2"><div><label>الطول (م)</label><input id="c-tl" type="number" inputmode="decimal" step="any" value="' + cv('c-tl') + '"></div>' +
+      '<div><label>العرض (م)</label><input id="c-tw" type="number" inputmode="decimal" step="any" value="' + cv('c-tw') + '"></div></div>' +
+      '<div class="row3"><div><label>مقاس البلاطة</label><select id="c-tile">' + Object.keys(CALC_TILE).map(function (k) {
+        return '<option value="' + k + '"' + csel('c-tile', k, '0.36') + '>' + esc(CALC_TILE[k].label) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div><label>م² في الكرتونة</label><input id="c-box" type="number" inputmode="decimal" step="any" value="' + cv('c-box', '1.44') + '"></div>' +
+      '<div><label>هالك ٪</label><input id="c-twaste" type="number" inputmode="decimal" step="any" value="' + cv('c-twaste', '10') + '"></div></div>' +
+      '<div class="hint">عدد البلاطات والكراتين + أسمنت/لاصق ورملة.</div>';
+  }
+  h += '<button class="btn" onclick="calcRun()">احسب</button>';
+  return h;
+}
+
+function screenCalc() {
+  var h = '<div class="card"><h2>حاسبة الخامات</h2>' +
+    '<div class="calc-tabs">' + CALC_TABS.map(function (t) {
+      return '<button class="' + (Calc.tab === t.k ? 'active' : '') + '" onclick="calcSetTab(\'' + t.k + '\')">' + esc(t.t) + '</button>';
+    }).join('') + '</div>' + calcBody() + '</div>';
+  h += calcResultCard();
+  return h;
+}
+
 /* ---------- خريطة الشاشات والبدء ---------- */
 var SCREENS = {
   home: screenHome, sale: screenSale, purchase: screenPurchase, receipt: screenReceipt,
   payment: screenPayment, expense: screenExpense, stock: screenStock, items: screenItems,
   customers: screenCustomers, customer: screenCustomer, suppliers: screenSuppliers,
   supplier: screenSupplier, cash: screenCash, reports: screenReports, settings: screenSettings,
-  invoice: screenInvoice, cashier: screenCashier, retail: screenRetail
+  invoice: screenInvoice, invoiceEdit: screenInvoiceEdit, cashier: screenCashier, retail: screenRetail,
+  calc: screenCalc
 };
 
 (function init() {
