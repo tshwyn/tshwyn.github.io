@@ -1126,15 +1126,53 @@ function screenItems() {
   var h = '<div class="card"><h2>الأصناف</h2>' +
     '<button class="btn secondary" onclick="openItemForm()">إضافة صنف جديد</button>' +
     '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الوحدة</th>' +
-    '<th>سعر البيع</th><th>حد التنبيه</th><th></th></tr>' +
+    '<th>سعر البيع</th><th>الكاشير</th><th></th></tr>' +
     items.map(function (i) {
-      return '<tr><td>' + esc(i['الاسم']) + '<div class="small">' + esc(i['كود الصنف']) + ' — ' +
+      var code = i['كود الصنف'];
+      var hid = isHidden(code);
+      return '<tr><td>' + esc(i['الاسم']) + '<div class="small">' + esc(code) + ' — ' +
         esc(i['التصنيف']) + '</div></td><td>' + esc(i['وحدة المخزون']) + '</td>' +
         '<td class="num">' + fmt(i['سعر البيع الافتراضي']) + '</td>' +
-        '<td class="num">' + fmt(i['حد التنبيه']) + '</td>' +
-        '<td><span class="link" onclick="openItemForm(\'' + esc(i['كود الصنف']) + '\')">تعديل</span></td></tr>';
+        '<td>' + (hid ? '<span class="small">مخفي</span>' : '<span class="small">ظاهر</span>') + '</td>' +
+        '<td><span class="link" onclick="openItemForm(\'' + esc(code) + '\')">تعديل</span> · ' +
+        '<span class="link" onclick="toggleHidden(\'' + esc(code) + '\')">' + (hid ? 'إظهار في الكاشير' : 'إخفاء من الكاشير') + '</span> · ' +
+        '<span class="link" style="color:#b02a37" onclick="deleteItemUI(\'' + esc(code) + '\',\'' + esc(i['الاسم']) + '\')">حذف</span></td></tr>';
     }).join('') + '</table></div></div>';
   return h;
+}
+
+function hiddenList() {
+  var raw = (S.d.settings && S.d.settings['إخفاء من الكاشير']) || '';
+  return raw.split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+}
+
+function isHidden(code) { return hiddenList().indexOf(code) >= 0; }
+
+function toggleHidden(code) {
+  var l = hiddenList();
+  var i = l.indexOf(code);
+  if (i >= 0) l.splice(i, 1); else l.push(code);
+  var val = l.join(',');
+  call('settings.save', { settings: { 'إخفاء من الكاشير': val } }).then(function () {
+    if (!S.d.settings) S.d.settings = {};
+    S.d.settings['إخفاء من الكاشير'] = val;
+    toast(i >= 0 ? 'ظهر تاني في الكاشير' : 'اتخفى من الكاشير');
+    go('items');
+  }).catch(function (e) { toast(e.message, true); });
+}
+
+function deleteItemUI(code, name) {
+  call('items.usage', { code: code }).then(function (u) {
+    var sales = u.sales || 0, pur = u.purchases || 0, mv = u.moves || 0;
+    var msg = 'تحذير: ' + name + ' مستخدم في ' + (sales + pur + mv) + ' حركة' +
+      ' (فواتير بيع ' + sales + '، مشتريات ' + pur + '، حركات مخزون ' + mv + ').' +
+      '\nلو حذفته هيفضل اسمه في الفواتير القديمة. تحذفه؟';
+    if (!confirm(msg)) return;
+    call('items.delete', { code: code }).then(function (r) {
+      toast('تم حذف ' + (r && r.name ? r.name : name));
+      return loadAll().then(function () { go('items'); });
+    }).catch(function (e) { toast(e.message, true); });
+  }).catch(function (e) { toast(e.message, true); });
 }
 
 function openItemForm(code) {
@@ -1254,11 +1292,58 @@ function screenSuppliers() {
     '<button class="btn secondary" onclick="openSupplierForm()">مورد جديد</button>' +
     '<div class="scroll-x" style="margin-top:10px"><table><tr><th>المورد</th><th>النوع</th>' +
     '<th>المستحق</th><th></th></tr>' + list.map(function (s) {
-      return '<tr><td>' + esc(s['الاسم']) + '<div class="small">' + esc(s['كود المورد']) + '</div></td>' +
+      var code = s['كود المورد'];
+      return '<tr><td>' + esc(s['الاسم']) + '<div class="small">' + esc(code) + '</div></td>' +
         '<td>' + esc(s['النوع']) + '</td><td class="num">' + fmt(s['المستحق']) + '</td>' +
-        '<td><span class="link" onclick="go(\'supplier\',{code:\'' + esc(s['كود المورد']) + '\'})">كشف</span></td></tr>';
-    }).join('') + '</table></div></div>';
+        '<td><span class="link" onclick="go(\'supplier\',{code:\'' + esc(code) + '\'})">كشف</span> · ' +
+        '<span class="link" style="color:#b02a37" onclick="deleteSupplierUI(\'' + esc(code) + '\',\'' + esc(s['الاسم']) + '\')">حذف</span></td></tr>';
+    }).join('') + '</table></div></div>' +
+    '<div class="card"><h2>موردون مكررون</h2><div id="dup-box" class="empty">جارٍ التحميل…</div></div>';
+  setTimeout(loadDupSuppliers, 0);
   return h;
+}
+
+function loadDupSuppliers() {
+  var box = document.getElementById('dup-box');
+  if (!box) return;
+  var groups = {};
+  (S.d.suppliers || []).forEach(function (s) {
+    var k = (s['الاسم'] || '').trim();
+    if (!k) return;
+    (groups[k] = groups[k] || []).push(s);
+  });
+  var dups = Object.keys(groups).filter(function (k) { return groups[k].length > 1; });
+  if (!dups.length) { box.className = ''; box.innerHTML = '<div class="hint">مفيش موردين مكررين</div>'; return; }
+  Promise.all(dups.map(function (k) {
+    return Promise.all(groups[k].map(function (s) {
+      return call('suppliers.usage', { code: s['كود المورد'] }).then(function (u) {
+        return { s: s, u: u };
+      }).catch(function () { return { s: s, u: { purchases: 0 } }; });
+    })).then(function (rows) { return { name: k, rows: rows }; });
+  })).then(function (all) {
+    box.className = '';
+    box.innerHTML = '<div class="scroll-x"><table><tr><th>الاسم</th><th>الموردون (كود — تليفون — عدد الفواتير)</th><th></th></tr>' +
+      all.map(function (g) {
+        return '<tr><td>' + esc(g.name) + '</td><td>' + g.rows.map(function (r) {
+          return esc(r.s['كود المورد']) + ' — ' + esc(r.s['الهاتف'] || 'بدون تليفون') + ' — ' + (r.u.purchases || 0) + ' فاتورة';
+        }).join('<br>') + '</td><td>' + g.rows.map(function (r) {
+          return '<span class="link" style="color:#b02a37" onclick="deleteSupplierUI(\'' + esc(r.s['كود المورد']) + '\',\'' + esc(r.s['الاسم']) + '\')">حذف ' + esc(r.s['كود المورد']) + '</span>';
+        }).join('<br>') + '</td></tr>';
+      }).join('') + '</table></div>';
+  }).catch(function (e) { box.className = ''; box.innerHTML = '<div class="hint">' + esc(e.message) + '</div>'; });
+}
+
+function deleteSupplierUI(code, name) {
+  call('suppliers.usage', { code: code }).then(function (u) {
+    var pur = u.purchases || 0, pay = u.payments || 0;
+    var msg = 'تحذير: ' + name + ' مستخدم في ' + pur + ' فاتورة شراء و' + pay + ' دفعة.' +
+      '\nلو حذفته هيفضل اسمه في الفواتير القديمة. تحذفه؟';
+    if (!confirm(msg)) return;
+    call('suppliers.delete', { code: code }).then(function (r) {
+      toast('تم حذف ' + (r && r.name ? r.name : name));
+      return loadAll().then(function () { go('suppliers'); });
+    }).catch(function (e) { toast(e.message, true); });
+  }).catch(function (e) { toast(e.message, true); });
 }
 
 function openSupplierForm() {
@@ -1604,21 +1689,29 @@ function bigTile(code, label, sub, mode) {
 }
 
 function screenCashier() {
+  var tiles = [
+    { code: 'SAND', title: 'رملة', sub: 'متر / جرار / عزاقة / كاريتة' },
+    { code: 'ZALAT', title: 'زلط', sub: 'متر / جرار / عزاقة / كاريتة' },
+    { code: 'CEM', title: 'أسمنت', sub: 'شيكارة / طن' }
+  ].filter(function (t) { return !isHidden(t.code); });
   return '<div class="card"><h2>الكاشير — بيع سريع</h2>' +
-    '<div class="grid">' +
-    bigTile('SAND', 'رملة', 'متر / جرار / عزاقة / كاريتة', 'cash') +
-    bigTile('ZALAT', 'زلط', 'متر / جرار / عزاقة / كاريتة', 'cash') +
-    bigTile('CEM', 'أسمنت', 'شيكارة / طن', 'cash') +
-    '</div><div class="hint">دوس على الصنف، حدد الكمية، وخلّص البيع في خطوتين. البيع نقدي على طول.</div></div>';
+    (tiles.length ? '<div class="grid">' + tiles.map(function (t) {
+      return bigTile(t.code, t.title, t.sub, 'cash');
+    }).join('') + '</div>' : '<div class="hint">كل الأصناف مخفية من الكاشير — ظهّرها من شاشة الأصناف.</div>') +
+    '<div class="hint">دوس على الصنف، حدد الكمية، وخلّص البيع في خطوتين. البيع نقدي على طول.</div></div>';
 }
 
 function screenRetail() {
+  var tiles = [
+    { code: 'CEM', title: 'أسمنت' },
+    { code: 'WCEM', title: 'أسمنت أبيض' },
+    { code: 'GYPS', title: 'جبس' }
+  ].filter(function (t) { return !isHidden(t.code); });
   return '<div class="card"><h2>بيع قطاعي بالكيلو</h2>' +
-    '<div class="grid">' +
-    bigTile('CEM', 'أسمنت', 'بالكيلو', 'retail') +
-    bigTile('WCEM', 'أسمنت أبيض', 'بالكيلو', 'retail') +
-    bigTile('GYPS', 'جبس', 'بالكيلو', 'retail') +
-    '</div><div class="hint">الكمية بالكيلو والسعر للكيلو — تعدّله قبل الحفظ.</div></div>';
+    (tiles.length ? '<div class="grid">' + tiles.map(function (t) {
+      return bigTile(t.code, t.title, 'بالكيلو', 'retail');
+    }).join('') + '</div>' : '<div class="hint">كل الأصناف مخفية من الكاشير — ظهّرها من شاشة الأصناف.</div>') +
+    '<div class="hint">الكمية بالكيلو والسعر للكيلو — تعدّله قبل الحفظ.</div></div>';
 }
 
 function openQuick(code, mode) {
