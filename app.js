@@ -2077,11 +2077,20 @@ var CALC_MIX = {
   '1:1.5:3': { label: '١ : ١٫٥ : ٣ — مسلح', cement: 350, sand: 0.40, gravel: 0.80 },
   '1:3:6': { label: '١ : ٣ : ٦ — خفيف', cement: 250, sand: 0.50, gravel: 1.00 }
 };
+/* مقاسات الطوب والبلوك بالسنتيمتر: L الطول × W العرض (سُمك الحيطة) × H الارتفاع */
 var CALC_BRICK = {
-  brick: { label: 'طوب ٢٥×١٢×٦', perM2: 29.6, mortar: 0.022, code: 'BRICK', words: ['طوب'] },
-  blk20: { label: 'بلوك ٢٠×٢٠×٢٠', perM2: 23.1, mortar: 0.018, code: 'BLK-S', words: ['بلوك'] },
-  blk40: { label: 'بلوك ٤٠×٢٠×٢٠', perM2: 11.6, mortar: 0.018, code: 'BLK-L', words: ['بلوك'] }
+  brick: { label: 'طوب أحمر ٢٥×١٢×٦', L: 25, W: 12, H: 6, code: 'BRICK', words: ['طوب'] },
+  blk20: { label: 'بلوك ٢٠ (٤٠×٢٠×٢٠)', L: 40, W: 20, H: 20, code: 'BLK-S', words: ['بلوك'] },
+  blk25: { label: 'بلوك ٢٥ (٤٠×٢٠×٢٥)', L: 40, W: 20, H: 25, code: 'BLK-L', words: ['بلوك'] },
+  blk20d: { label: 'بلوك ٢٠ دوبل (٤٠×٢٠×٤٠)', L: 40, W: 20, H: 40, code: 'BLK-D', words: ['بلوك'] },
+  custom: { label: 'مقاس مخصص (أدخله بالسنتيمتر)', L: 0, W: 0, H: 0, code: '', words: ['طوب', 'بلوك'] }
 };
+/* نوع الحيطة: نص طوبة = الطوبة نايمة على وشها (سُمك ١٢ سم للطوب الأحمر) — طوبة كاملة = الطوبة بالطول (سُمك ٢٥ سم) */
+var CALC_WTYPE = {
+  face: { label: 'على الوش (حيطة نص طوبة)' },
+  full: { label: 'بالطول (حيطة طوبة كاملة)' }
+};
+var CALC_JOINT = 1; /* سُمك العرموس (سم) — بيُستخدم لحساب المونة التقديرية بس، مش في عدد الطوب */
 var CALC_TILE = {
   '0.09': { label: '٣٠×٣٠', a: 0.09 }, '0.16': { label: '٤٠×٤٠', a: 0.16 },
   '0.25': { label: '٥٠×٥٠', a: 0.25 }, '0.36': { label: '٦٠×٦٠', a: 0.36 },
@@ -2147,6 +2156,48 @@ function calcRaw(id, dflt) {
   return v === '' ? (dflt || '') : v;
 }
 
+/* --- مقاسات الطوبة ونوع الحيطة --- */
+function calcBrickDims() {
+  var key = calcRaw('c-brick', 'brick');
+  var bt = CALC_BRICK[key] || CALC_BRICK.brick;
+  var d = { key: key, bt: bt, L: num(bt.L), W: num(bt.W), H: num(bt.H) };
+  if (key === 'custom') {
+    d.L = calcVal('c-bl'); d.W = calcVal('c-bw'); d.H = calcVal('c-bh');
+  }
+  return d;
+}
+
+function calcWallFace(d) {
+  var full = calcRaw('c-wtype', 'face') === 'full';
+  return { full: full, usedL: full ? d.W : d.L, usedH: d.H, thick: full ? d.L : d.W };
+}
+
+function calcPerM2(usedL, usedH) {
+  return (usedL > 0 && usedH > 0) ? 1 / ((usedL / 100) * (usedH / 100)) : 0;
+}
+
+function calcBrickLabel(d) {
+  return d.key === 'custom'
+    ? 'مقاس مخصص ' + fmt(d.L) + '×' + fmt(d.W) + '×' + fmt(d.H)
+    : d.bt.label;
+}
+
+function calcBrickInfo() {
+  var box = document.getElementById('c-brickinfo');
+  if (!box) return;
+  var d = calcBrickDims(), f = calcWallFace(d), pm = calcPerM2(f.usedL, f.usedH);
+  if (!(pm > 0)) { box.innerHTML = 'أدخل مقاس الطوبة: الطول × العرض (السُمك) × الارتفاع بالسنتيمتر.'; return; }
+  box.innerHTML = 'الوش الظاهر ' + fmt(f.usedL) + '×' + fmt(f.usedH) + ' سم = <b>' + fmt(q4(pm)) +
+    '</b> في المتر المربع — سُمك الحيطة ' + fmt(f.thick) + ' سم.';
+}
+
+function calcBrickChange() {
+  var sel = document.getElementById('c-brick');
+  var box = document.getElementById('c-custombox');
+  if (box) box.style.display = (sel && sel.value === 'custom') ? '' : 'none';
+  calcBrickInfo();
+}
+
 function calcSetTab(k) {
   Calc.tab = k;
   if (!CALC_TABS.filter(function (x) { return x.k === Calc.tab; }).length) Calc.tab = 'concrete';
@@ -2178,17 +2229,26 @@ function calcRun() {
   if (Calc.tab === 'wall') {
     var lw = calcVal('c-l'), wh = calcVal('c-h'), open = calcVal('c-open');
     var area = q4(Math.max(0, lw * wh - open));
-    var bt = CALC_BRICK[calcRaw('c-brick', 'brick')] || CALC_BRICK.brick;
-    var waste = calcVal('c-bwaste', 5);
+    var bd = calcBrickDims(), bf = calcWallFace(bd);
     if (!(area > 0)) return toast('أدخل أبعاد الحيطة', true);
-    var count = Math.ceil(area * bt.perM2 * (1 + waste / 100));
-    var mortar = q4(area * bt.mortar);
-    var bItem = calcItem(bt.code, bt.words);
-    r.title = 'حيطة ' + fmt(area) + ' م² — ' + bt.label;
-    r.lines.push(calcLine(bt.label, count, 'قطعة', bItem));
+    var perM2 = calcPerM2(bf.usedL, bf.usedH);
+    if (!(perM2 > 0)) return toast('أدخل مقاس الطوبة بالسنتيمتر', true);
+    var waste = calcVal('c-bwaste', 5);
+    var count = Math.ceil(area * perM2 * (1 + waste / 100));
+    /* مونة تقديرية: حجم الحيطة ناقص حجم الطوب لو العرموس CALC_JOINT سم */
+    var perM2Joint = calcPerM2(bf.usedL + CALC_JOINT, bf.usedH + CALC_JOINT);
+    var brickVol = (bd.L / 100) * (bd.W / 100) * (bd.H / 100);
+    var mortar = q4(area * Math.max(0, bf.thick / 100 - perM2Joint * brickVol));
+    var bLabel = calcBrickLabel(bd);
+    var bItem = calcItem(bd.bt.code, bd.bt.words);
+    r.title = 'حيطة ' + fmt(area) + ' م² — ' + (bf.full ? 'طوبة كاملة بالطول' : 'نص طوبة على الوش') + ' — ' + bLabel;
+    r.lines.push(calcLine(bLabel, count, 'قطعة', bItem));
     r.lines.push(calcLine('أسمنت المونة', q4(mortar * 5), 'شيكارة', cementItem));
     r.lines.push(calcLine('رملة المونة', mortar, 'م³', sandItem));
-    r.notes.push('العدد شامل هالك ' + fmt(waste) + '٪ ومونة تقديرية ' + fmt(mortar) + ' م³.');
+    r.notes.push('عدد الطوب في المتر المربع = 1 ÷ (' + fmt(bf.usedL / 100) + ' × ' + fmt(bf.usedH / 100) +
+      ') = ' + fmt(q4(perM2)) + ' — والعدد النهائي شامل هالك ' + fmt(waste) + '٪.');
+    r.notes.push('سُمك الحيطة ' + fmt(bf.thick) + ' سم. المونة تقديرية ' + fmt(mortar) +
+      ' م³ على أساس عرموس ' + fmt(CALC_JOINT) + ' سم.');
   }
 
   if (Calc.tab === 'plaster') {
@@ -2293,11 +2353,20 @@ function calcBody() {
     h += '<div class="row3"><div><label>الطول (م)</label><input id="c-l" type="number" inputmode="decimal" step="any" value="' + cv('c-l') + '"></div>' +
       '<div><label>الارتفاع (م)</label><input id="c-h" type="number" inputmode="decimal" step="any" value="' + cv('c-h') + '"></div>' +
       '<div><label>فتحات (م²)</label><input id="c-open" type="number" inputmode="decimal" step="any" value="' + cv('c-open', '0') + '"></div></div>' +
-      '<label>مقاس الطوبة / البلوكة</label><select id="c-brick">' + Object.keys(CALC_BRICK).map(function (k) {
+      '<label>نوع الحيطة</label><select id="c-wtype" onchange="calcBrickInfo()">' + Object.keys(CALC_WTYPE).map(function (k) {
+        return '<option value="' + k + '"' + csel('c-wtype', k, 'face') + '>' + esc(CALC_WTYPE[k].label) + '</option>';
+      }).join('') + '</select>' +
+      '<label>مقاس الطوبة / البلوكة</label><select id="c-brick" onchange="calcBrickChange()">' + Object.keys(CALC_BRICK).map(function (k) {
         return '<option value="' + k + '"' + csel('c-brick', k, 'brick') + '>' + esc(CALC_BRICK[k].label) + '</option>';
       }).join('') + '</select>' +
-      '<label>هالك ٪</label><input id="c-bwaste" type="number" inputmode="decimal" step="any" value="' + cv('c-bwaste', '5') + '">' +
-      '<div class="hint">خصم الشبابيك والأبواب بالمساحة (م²) — والعدد شامل الهالك.</div>';
+      '<div id="c-custombox" style="display:' + ((Calc.inputs['c-brick'] || 'brick') === 'custom' ? '' : 'none') + '">' +
+        '<div class="row3"><div><label>الطول (سم)</label><input id="c-bl" type="number" inputmode="decimal" step="any" value="' + cv('c-bl', '25') + '" oninput="calcBrickInfo()"></div>' +
+        '<div><label>العرض/السُمك (سم)</label><input id="c-bw" type="number" inputmode="decimal" step="any" value="' + cv('c-bw', '12') + '" oninput="calcBrickInfo()"></div>' +
+        '<div><label>الارتفاع (سم)</label><input id="c-bh" type="number" inputmode="decimal" step="any" value="' + cv('c-bh', '6') + '" oninput="calcBrickInfo()"></div></div>' +
+      '</div>' +
+      '<label>هالك ٪</label><input id="c-bwaste" type="number" inputmode="decimal" step="any" value="' + cv('c-bwaste', '5') + '" oninput="calcBrickInfo()">' +
+      '<div id="c-brickinfo" class="hint"></div>' +
+      '<div class="hint">خصم الشبابيك والأبواب بالمساحة (م²). عدد الطوب = 1 ÷ (طول الطوبة × ارتفاعها الظاهر في الحيطة) + الهالك.</div>';
   }
   if (Calc.tab === 'plaster') {
     h += '<div class="row2"><div><label>المساحة (م²)</label><input id="c-area" type="number" inputmode="decimal" step="any" value="' + cv('c-area') + '"></div>' +
@@ -2337,6 +2406,7 @@ function screenCalc() {
       return '<button class="' + (Calc.tab === t.k ? 'active' : '') + '" onclick="calcSetTab(\'' + t.k + '\')">' + esc(t.t) + '</button>';
     }).join('') + '</div>' + calcBody() + '</div>';
   h += calcResultCard();
+  setTimeout(calcBrickInfo, 0);
   return h;
 }
 
