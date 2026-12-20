@@ -2082,7 +2082,8 @@ var CALC_BRICK = {
   brick: { label: 'طوب أحمر ٢٥×١٢×٦', L: 25, W: 12, H: 6, code: 'BRICK', words: ['طوب'] },
   blk20: { label: 'بلوك ٢٠ (٤٠×٢٠×٢٠)', L: 40, W: 20, H: 20, code: 'BLK-S', words: ['بلوك'] },
   blk25: { label: 'بلوك ٢٥ (٤٠×٢٠×٢٥)', L: 40, W: 20, H: 25, code: 'BLK-L', words: ['بلوك'] },
-  blk20d: { label: 'بلوك ٢٠ دوبل (٤٠×٢٠×٤٠)', L: 40, W: 20, H: 40, code: 'BLK-D', words: ['بلوك'] },
+  blk20d: { label: 'بلوك ٢٠ دوبل (٤٠×٢٠×٤٠)', L: 40, W: 20, H: 40, code: 'BLK-D', words: ['بلوك'],
+    note: 'مقاس بلوك ٢٠ دوبل (٤٠×٢٠×٤٠) محتاج تأكيد من المخزون قبل الاعتماد عليه — المقاسات التانية متأكدة.' },
   custom: { label: 'مقاس مخصص (أدخله بالسنتيمتر)', L: 0, W: 0, H: 0, code: '', words: ['طوب', 'بلوك'] }
 };
 /* نوع الحيطة: نص طوبة = الطوبة نايمة على وشها (سُمك ١٢ سم للطوب الأحمر) — طوبة كاملة = الطوبة بالطول (سُمك ٢٥ سم) */
@@ -2090,7 +2091,7 @@ var CALC_WTYPE = {
   face: { label: 'على الوش (حيطة نص طوبة)' },
   full: { label: 'بالطول (حيطة طوبة كاملة)' }
 };
-var CALC_JOINT = 1; /* سُمك العرموس (سم) — بيُستخدم لحساب المونة التقديرية بس، مش في عدد الطوب */
+var CALC_JOINT_DEF = 1; /* العرموس الافتراضي (سم) — بيُدخل في عدد الطوب وفي المونة. صفر = بدون عرموس */
 var CALC_TILE = {
   '0.09': { label: '٣٠×٣٠', a: 0.09 }, '0.16': { label: '٤٠×٤٠', a: 0.16 },
   '0.25': { label: '٥٠×٥٠', a: 0.25 }, '0.36': { label: '٦٠×٦٠', a: 0.36 },
@@ -2172,8 +2173,16 @@ function calcWallFace(d) {
   return { full: full, usedL: full ? d.W : d.L, usedH: d.H, thick: full ? d.L : d.W };
 }
 
-function calcPerM2(usedL, usedH) {
-  return (usedL > 0 && usedH > 0) ? 1 / ((usedL / 100) * (usedH / 100)) : 0;
+/* عدد القطع في المتر المربع = 1 ÷ ((الطول + العرموس) × (الارتفاع + العرموس)) — العرموس بالسنتيمتر */
+function calcPerM2(usedL, usedH, joint) {
+  var j = num(joint);
+  return (usedL > 0 && usedH > 0) ? 1 / (((usedL + j) / 100) * ((usedH + j) / 100)) : 0;
+}
+
+function calcJoint() {
+  var v = calcRaw('c-joint', String(CALC_JOINT_DEF));
+  var j = num(v);
+  return (isFinite(j) && j > 0) ? j : 0;
 }
 
 function calcBrickLabel(d) {
@@ -2184,11 +2193,19 @@ function calcBrickLabel(d) {
 
 function calcBrickInfo() {
   var box = document.getElementById('c-brickinfo');
+  var note = document.getElementById('c-bricknote');
+  var d = calcBrickDims();
+  if (note) {
+    note.innerHTML = d.bt.note ? '⚠ ' + esc(d.bt.note) : '';
+    note.style.display = d.bt.note ? '' : 'none';
+  }
   if (!box) return;
-  var d = calcBrickDims(), f = calcWallFace(d), pm = calcPerM2(f.usedL, f.usedH);
-  if (!(pm > 0)) { box.innerHTML = 'أدخل مقاس الطوبة: الطول × العرض (السُمك) × الارتفاع بالسنتيمتر.'; return; }
-  box.innerHTML = 'الوش الظاهر ' + fmt(f.usedL) + '×' + fmt(f.usedH) + ' سم = <b>' + fmt(q4(pm)) +
-    '</b> في المتر المربع — سُمك الحيطة ' + fmt(f.thick) + ' سم.';
+  var f = calcWallFace(d), j = calcJoint();
+  var pmJ = calcPerM2(f.usedL, f.usedH, j), pm0 = calcPerM2(f.usedL, f.usedH, 0);
+  if (!(pm0 > 0)) { box.innerHTML = 'أدخل مقاس الطوبة: الطول × العرض (السُمك) × الارتفاع بالسنتيمتر.'; return; }
+  box.innerHTML = 'الوش الظاهر ' + fmt(f.usedL) + '×' + fmt(f.usedH) + ' سم — سُمك الحيطة ' + fmt(f.thick) + ' سم.<br>' +
+    'في المتر المربع: <b>' + fmt(q4(pmJ)) + '</b> ' + (j > 0 ? 'بالعرموس ' + fmt(j) + ' سم' : 'بدون عرموس') +
+    ' — وبدون عرموس <b>' + fmt(q4(pm0)) + '</b>.';
 }
 
 function calcBrickChange() {
@@ -2231,24 +2248,36 @@ function calcRun() {
     var area = q4(Math.max(0, lw * wh - open));
     var bd = calcBrickDims(), bf = calcWallFace(bd);
     if (!(area > 0)) return toast('أدخل أبعاد الحيطة', true);
-    var perM2 = calcPerM2(bf.usedL, bf.usedH);
-    if (!(perM2 > 0)) return toast('أدخل مقاس الطوبة بالسنتيمتر', true);
+    var joint = calcJoint();
+    var perM2 = calcPerM2(bf.usedL, bf.usedH, joint);
+    var perM2No = calcPerM2(bf.usedL, bf.usedH, 0);
+    if (!(perM2No > 0)) return toast('أدخل مقاس الطوبة بالسنتيمتر', true);
     var waste = calcVal('c-bwaste', 5);
     var count = Math.ceil(area * perM2 * (1 + waste / 100));
-    /* مونة تقديرية: حجم الحيطة ناقص حجم الطوب لو العرموس CALC_JOINT سم */
-    var perM2Joint = calcPerM2(bf.usedL + CALC_JOINT, bf.usedH + CALC_JOINT);
+    var countNo = Math.ceil(area * perM2No * (1 + waste / 100));
+    /* مونة تقديرية: حجم الحيطة ناقص حجم الطوب حسب العرموس المدخل */
+    var perM2Joint = calcPerM2(bf.usedL, bf.usedH, joint);
     var brickVol = (bd.L / 100) * (bd.W / 100) * (bd.H / 100);
     var mortar = q4(area * Math.max(0, bf.thick / 100 - perM2Joint * brickVol));
     var bLabel = calcBrickLabel(bd);
     var bItem = calcItem(bd.bt.code, bd.bt.words);
-    r.title = 'حيطة ' + fmt(area) + ' م² — ' + (bf.full ? 'طوبة كاملة بالطول' : 'نص طوبة على الوش') + ' — ' + bLabel;
+    r.title = 'حيطة ' + fmt(area) + ' م² — ' + (bf.full ? 'طوبة كاملة بالطول' : 'نص طوبة على الوش') + ' — ' + bLabel +
+      ' — ' + (joint > 0 ? 'عرموس ' + fmt(joint) + ' سم' : 'بدون عرموس');
     r.lines.push(calcLine(bLabel, count, 'قطعة', bItem));
     r.lines.push(calcLine('أسمنت المونة', q4(mortar * 5), 'شيكارة', cementItem));
     r.lines.push(calcLine('رملة المونة', mortar, 'م³', sandItem));
-    r.notes.push('عدد الطوب في المتر المربع = 1 ÷ (' + fmt(bf.usedL / 100) + ' × ' + fmt(bf.usedH / 100) +
-      ') = ' + fmt(q4(perM2)) + ' — والعدد النهائي شامل هالك ' + fmt(waste) + '٪.');
+    if (joint > 0) {
+      var diff = q4((perM2No - perM2) / perM2No * 100);
+      r.notes.push('في المتر المربع: ' + fmt(q4(perM2)) + ' بالعرموس ' + fmt(joint) + ' سم — وبدون عرموس ' + fmt(q4(perM2No)) +
+        ' (أقل بـ ' + fmt(diff) + '٪).');
+    } else {
+      r.notes.push('في المتر المربع: ' + fmt(q4(perM2No)) + ' — العرموس صفر، يعني العدد بدون مونة خالص.');
+    }
+    r.notes.push('العدد تقديري: شامل هالك ' + fmt(waste) + '٪' +
+      (waste < 10 ? ' — لو الشغل فيه تقطيع كتير زوّد الهالك لـ ١٠٪.' : '.') +
+      (joint > 0 ? ' والعدد بدون العرموس كان ' + fmt(countNo) + ' قطعة.' : ''));
     r.notes.push('سُمك الحيطة ' + fmt(bf.thick) + ' سم. المونة تقديرية ' + fmt(mortar) +
-      ' م³ على أساس عرموس ' + fmt(CALC_JOINT) + ' سم.');
+      ' م³ على أساس عرموس ' + fmt(joint) + ' سم' + (joint > 0 ? '.' : ' (مش محسوبة لأن العرموس صفر).'));
   }
 
   if (Calc.tab === 'plaster') {
@@ -2359,14 +2388,16 @@ function calcBody() {
       '<label>مقاس الطوبة / البلوكة</label><select id="c-brick" onchange="calcBrickChange()">' + Object.keys(CALC_BRICK).map(function (k) {
         return '<option value="' + k + '"' + csel('c-brick', k, 'brick') + '>' + esc(CALC_BRICK[k].label) + '</option>';
       }).join('') + '</select>' +
+      '<div id="c-bricknote" class="hint" style="color:#b45309"></div>' +
       '<div id="c-custombox" style="display:' + ((Calc.inputs['c-brick'] || 'brick') === 'custom' ? '' : 'none') + '">' +
         '<div class="row3"><div><label>الطول (سم)</label><input id="c-bl" type="number" inputmode="decimal" step="any" value="' + cv('c-bl', '25') + '" oninput="calcBrickInfo()"></div>' +
         '<div><label>العرض/السُمك (سم)</label><input id="c-bw" type="number" inputmode="decimal" step="any" value="' + cv('c-bw', '12') + '" oninput="calcBrickInfo()"></div>' +
         '<div><label>الارتفاع (سم)</label><input id="c-bh" type="number" inputmode="decimal" step="any" value="' + cv('c-bh', '6') + '" oninput="calcBrickInfo()"></div></div>' +
       '</div>' +
-      '<label>هالك ٪</label><input id="c-bwaste" type="number" inputmode="decimal" step="any" value="' + cv('c-bwaste', '5') + '" oninput="calcBrickInfo()">' +
+      '<div class="row2"><div><label>العرموس (سم)</label><input id="c-joint" type="number" inputmode="decimal" step="any" value="' + cv('c-joint', String(CALC_JOINT_DEF)) + '" oninput="calcBrickInfo()"></div>' +
+      '<div><label>هالك ٪</label><input id="c-bwaste" type="number" inputmode="decimal" step="any" value="' + cv('c-bwaste', '5') + '" oninput="calcBrickInfo()"></div></div>' +
       '<div id="c-brickinfo" class="hint"></div>' +
-      '<div class="hint">خصم الشبابيك والأبواب بالمساحة (م²). عدد الطوب = 1 ÷ (طول الطوبة × ارتفاعها الظاهر في الحيطة) + الهالك.</div>';
+      '<div class="hint">خصم الشبابيك والأبواب بالمساحة (م²). عدد الطوب = 1 ÷ ((طول الطوبة + العرموس) × (ارتفاعها + العرموس)) + الهالك. خلي العرموس صفر لو عايز العدد بدون مونة.</div>';
   }
   if (Calc.tab === 'plaster') {
     h += '<div class="row2"><div><label>المساحة (م²)</label><input id="c-area" type="number" inputmode="decimal" step="any" value="' + cv('c-area') + '"></div>' +
