@@ -2204,8 +2204,9 @@ function calcBrickInfo() {
   var pmJ = calcPerM2(f.usedL, f.usedH, j), pm0 = calcPerM2(f.usedL, f.usedH, 0);
   if (!(pm0 > 0)) { box.innerHTML = 'أدخل مقاس الطوبة: الطول × العرض (السُمك) × الارتفاع بالسنتيمتر.'; return; }
   box.innerHTML = 'الوش الظاهر ' + fmt(f.usedL) + '×' + fmt(f.usedH) + ' سم — سُمك الحيطة ' + fmt(f.thick) + ' سم.<br>' +
-    'في المتر المربع: <b>' + fmt(q4(pmJ)) + '</b> ' + (j > 0 ? 'بالعرموس ' + fmt(j) + ' سم' : 'بدون عرموس') +
-    ' — وبدون عرموس <b>' + fmt(q4(pm0)) + '</b>.';
+    (j > 0
+      ? 'في المتر المربع: <b>' + fmt(q4(pmJ)) + '</b> بالعرموس ' + fmt(j) + ' سم — وبدون عرموس <b>' + fmt(q4(pm0)) + '</b>.'
+      : 'في المتر المربع: <b>' + fmt(q4(pm0)) + '</b> — بدون عرموس (العرموس صفر).');
 }
 
 function calcBrickChange() {
