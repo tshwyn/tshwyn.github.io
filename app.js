@@ -338,7 +338,7 @@ function screenInvoice() {
   var inv = data.invoice, lines = data.lines, st = data.settings || {};
   var h = '<div class="card"><h2>' + esc(st['اسم التشوين'] || 'تشوين مواد البناء') + '</h2>' +
     (st['رقم تليفون المحل'] ? '<div class="small" dir="ltr">' + esc(st['رقم تليفون المحل']) + '</div>' : '') +
-    '<div class="small">فاتورة بيع رقم ' + esc(inv['رقم الفاتورة']) + ' — ' + esc(inv['التاريخ']) + '</div>' +
+    '<div class="small">فاتورة بيع رقم ' + esc(inv['رقم الفاتورة']) + ' — ' + esc(String(inv['التاريخ']).slice(0, 10)) + '</div>' +
     '<div class="small">العميل: ' + esc(inv['العميل']) + (data.customer ? ' — ' + esc(data.customer['الهاتف']) : '') + '</div>' +
     '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th>' +
     '<th>السعر</th><th>الإجمالي</th></tr>' +
@@ -553,7 +553,7 @@ function suggestPrice(item, unit) {
   if (!(cost > 0)) return null;
   var f = unitFactor(item, unit) || 1;
   var fee = loaderFee(unit);
-  return { value: q4(f * cost + fee), meters: q4(f), cost: cost, fee: fee };
+  return { value: Math.round((f * cost + fee) * 100) / 100, meters: q4(f), cost: cost, fee: fee };
 }
 /* سعر الكيلو من سعر الشيكارة، وأي وحدة = سعر الكيلو × معاملها */
 function kgPrice(item) {
@@ -562,7 +562,7 @@ function kgPrice(item) {
 }
 function unitPriceSuggestion(item, unit) {
   var kg = kgPrice(item);
-  if (kg > 0) return q4(kg * (unitFactor(item, unit) || 1));
+  if (kg > 0) return Math.round(kg * (unitFactor(item, unit) || 1) * 100) / 100;
   var s = suggestPrice(item, unit);
   return s ? s.value : 0;
 }
@@ -867,7 +867,7 @@ function saleSave() {
   Busy = true;
   if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
   var payload = {
-    date: new Date().toISOString().slice(0, 10),
+    date: localDate(),
     customer: document.getElementById('sl-cust').value,
     lines: Sale.lines.map(function (l) {
       return { itemCode: l.itemCode, qty: l.qty, unit: l.unit, unitPrice: l.price, location: l.loc };
@@ -1066,7 +1066,7 @@ function purchaseSave() {
   Busy = true;
   if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
   var payload = {
-    date: new Date().toISOString().slice(0, 10),
+    date: localDate(),
     supplier: document.getElementById('pu-supplier').value,
     lines: Purchase.lines.map(function (l) {
       return { itemCode: l.itemCode, qty: l.qty, unit: l.unit, unitPrice: l.price, location: l.loc };
@@ -1807,7 +1807,7 @@ function waStatementText(sup, res) {
   var shopPhone = (S.d.settings && S.d.settings['رقم تليفون المحل']) || '';
   lines.push('كشف حساب — ' + shop + (shopPhone ? ' (' + shopPhone + ')' : ''));
   lines.push('المورد: ' + (sup['الاسم'] || ''));
-  lines.push('تاريخ الكشف: ' + new Date().toISOString().slice(0, 10));
+  lines.push('تاريخ الكشف: ' + localDate());
   lines.push('');
   lines.push('إجمالي المشتريات: ' + fmt(credit) + ' ' + cur());
   lines.push('إجمالي المسدد: ' + fmt(debit) + ' ' + cur());
@@ -1834,7 +1834,7 @@ function waCustomerText(cust, res) {
   var lines = [];
   lines.push('كشف حساب — ' + shop + (shopPhone ? ' (' + shopPhone + ')' : ''));
   lines.push('الأستاذ/ ' + (cust['الاسم'] || ''));
-  lines.push('تاريخ الكشف: ' + new Date().toISOString().slice(0, 10));
+  lines.push('تاريخ الكشف: ' + localDate());
   lines.push('');
   var total = 0, paid = 0;
   for (var i = 0; i < rows.length; i++) {
@@ -1979,7 +1979,12 @@ function saveCashCapital() {
 }
 
 /* ---------- التقارير ---------- */
-function todayStr() { return new Date().toISOString().slice(0, 10); }
+/* تاريخ اليوم بتوقيت الجهاز (مش UTC) — عشان الفاتورة بعد نص الليل تاخد تاريخ اليوم الصح */
+function localDate() {
+  var d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+function todayStr() { return localDate(); }
 function monthStart() { return todayStr().slice(0, 8) + '01'; }
 
 function screenReports() {
@@ -2042,7 +2047,7 @@ function runReport(kind) {
       rows.map(function (r) {
         var loss = num(r.profit) < -0.005;
         return '<tr onclick="openInvoice(\'' + esc(r.invoice) + '\')"><td>' + esc(r.invoice) + '</td>' +
-          '<td>' + esc(r.date) + '</td><td>' + esc(r.customer) + '</td>' +
+          '<td>' + esc(String(r.date).slice(0, 10)) + '</td><td>' + esc(r.customer) + '</td>' +
           '<td class="num">' + fmt(r.netMaterials) + '</td><td class="num">' + fmt(r.cost) + '</td>' +
           '<td class="num" style="color:' + (loss ? '#b00020' : '#0f5132') + ';font-weight:700">' +
           (loss ? '- ' + fmt(Math.abs(r.profit)) + ' ⚠' : fmt(r.profit)) + '</td></tr>';
@@ -2329,7 +2334,7 @@ function quickSave() {
   var st = S.d.settings || {};
   var M = S.d.transportModes || {};
   var payload = {
-    date: new Date().toISOString().slice(0, 10),
+    date: localDate(),
     customer: '',
     lines: [{ itemCode: Quick.code, qty: Quick.qty, unit: Quick.unit, unitPrice: Quick.price,
       location: item['الموقع الافتراضي'] || (S.d.locations && S.d.locations[0] ? S.d.locations[0]['كود الموقع'] : '') }],
