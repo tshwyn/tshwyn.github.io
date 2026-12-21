@@ -1182,7 +1182,7 @@ function screenStock() {
     '<button class="btn secondary" onclick="openCount()">جرد وتسوية</button></div></div>';
 
   h += '<div class="card"><h2>أرصدة الأصناف</h2><div class="scroll-x"><table>' +
-    '<tr><th>الصنف</th><th>الرصيد</th><th>متوسط التكلفة</th><th>القيمة</th></tr>' +
+    '<tr><th>الصنف</th><th>الرصيد</th><th>متوسط التكلفة</th><th>القيمة</th><th></th></tr>' +
     items.map(function (it) {
       var locs2 = (it['الأرصدة'] || []).filter(function (l) { return Math.abs(num(l.qty)) > 0.0001; })
         .map(function (l) { return esc(l.name) + ': ' + esc(l.display || fmt(l.qty)); }).join(' | ');
@@ -1190,7 +1190,8 @@ function screenStock() {
         '<div class="small">' + (locs2 || '—') + '</div></td>' +
         '<td class="num">' + esc(it['عرض الرصيد'] || (fmt(it['الرصيد']) + ' ' + it['وحدة المخزون'])) + '</td>' +
         '<td class="num">' + fmt(it['متوسط التكلفة']) + '</td>' +
-        '<td class="num">' + fmt(it['قيمة المخزون']) + '</td></tr>';
+        '<td class="num">' + fmt(it['قيمة المخزون']) + '</td>' +
+        '<td><span class="link" onclick="openQtyEdit(\'' + esc(it['كود الصنف']) + '\')">تعديل الكمية</span></td></tr>';
     }).join('') + '</table></div></div>';
 
   h += '<div class="card"><h2>آخر الحركات</h2><button class="btn secondary" onclick="loadMoves()">عرض الحركات</button>' +
@@ -1303,6 +1304,95 @@ function saveCount() {
     closeModal();
     var r = res.results[0];
     toast('الجرد: دفتري ' + fmt(r.book) + ' — فعلي ' + fmt(r.actual) + ' — فرق ' + fmt(r.diff));
+    return loadAll().then(function () { go('stock'); });
+  }).catch(function (e) { toast(e.message, true); });
+}
+
+/* ---------- تعديل كمية المخزون يدويًا ---------- */
+var QE = null;
+
+function openQtyEdit(code) {
+  var it = findItem(code);
+  if (!it) return toast('الصنف غير موجود', true);
+  var allLocs = S.d.locations || [];
+  var balances = it['الأرصدة'] || [];
+  var firstWithStock = null;
+  for (var i = 0; i < balances.length; i++) {
+    if (Math.abs(num(balances[i].qty)) > 0.0001) { firstWithStock = balances[i].loc; break; }
+  }
+  var defLoc = firstWithStock || it['الموقع الافتراضي'] || (allLocs[0] ? allLocs[0]['كود الموقع'] : '');
+  var base = it['وحدة المخزون'];
+  var units = [];
+  var us = it['الوحدات'] || [];
+  for (var u = 0; u < us.length; u++) {
+    if (us[u]['الوحدة'] && units.indexOf(us[u]['الوحدة']) < 0) units.push(us[u]['الوحدة']);
+  }
+  if (units.indexOf(base) < 0) units.unshift(base);
+  QE = { item: it };
+  var locOpts = allLocs.map(function (l) {
+    var b = 0;
+    for (var k = 0; k < balances.length; k++) if (balances[k].loc === l['كود الموقع']) b = num(balances[k].qty);
+    return '<option value="' + esc(l['كود الموقع']) + '"' + (l['كود الموقع'] === defLoc ? ' selected' : '') + '>' +
+      esc(l['الاسم']) + ' — ' + fmt(b) + ' ' + esc(base) + '</option>';
+  }).join('');
+  openModal('<h2>تعديل الكمية — ' + esc(it['الاسم']) + '</h2>' +
+    '<div class="small">' + esc(it['كود الصنف']) + ' — وحدة المخزون: ' + esc(base) + '</div>' +
+    '<label>الموقع</label><select id="qe-loc" onchange="qeRefresh()">' + locOpts + '</select>' +
+    '<div class="total-box"><div class="r"><span>الكمية الحالية</span><span class="num" id="qe-cur">—</span></div>' +
+    '<div class="r"><span>الكمية الجديدة</span><span class="num" id="qe-new">—</span></div>' +
+    '<div class="r big"><span>الفرق</span><span class="num" id="qe-diff">—</span></div></div>' +
+    '<div class="row2"><div><label>الكمية الجديدة</label>' +
+    '<input id="qe-qty" type="number" inputmode="decimal" step="any" oninput="qeRefresh()"></div>' +
+    '<div><label>الوحدة</label><select id="qe-unit" onchange="qeRefresh()">' + units.map(function (x) {
+      return '<option' + (x === base ? ' selected' : '') + '>' + esc(x) + '</option>';
+    }).join('') + '</select></div></div>' +
+    '<label>السبب</label><select id="qe-reason">' +
+    '<option>رصيد افتتاحي</option><option>جرد</option><option>تالف</option>' +
+    '<option>خطأ إدخال</option><option>غير ذلك</option></select>' +
+    '<label>ملاحظات (اختياري)</label><input id="qe-notes">' +
+    '<div class="hint">يتسجل في سجل العمليات: مين عدّل، وامتى، والكمية قبل وبعد، والسبب.</div>' +
+    '<button class="btn" onclick="saveQtyEdit()">حفظ التعديل</button>' +
+    '<button class="btn ghost" onclick="closeModal()">إلغاء</button>');
+  qeRefresh();
+}
+
+function qeBook(loc) {
+  var balances = QE.item['الأرصدة'] || [];
+  for (var i = 0; i < balances.length; i++) if (balances[i].loc === loc) return num(balances[i].qty);
+  return 0;
+}
+
+function qeRefresh() {
+  if (!QE) return;
+  var elLoc = document.getElementById('qe-loc');
+  var elUnit = document.getElementById('qe-unit');
+  var elQty = document.getElementById('qe-qty');
+  if (!elLoc || !elUnit || !elQty) return;
+  var base = QE.item['وحدة المخزون'];
+  var book = qeBook(elLoc.value);
+  var raw = elQty.value;
+  var has = String(raw).trim() !== '';
+  var newBase = q4(num(raw) * unitFactor(QE.item, elUnit.value));
+  var diff = q4(newBase - book);
+  document.getElementById('qe-cur').textContent = fmt(book) + ' ' + base;
+  document.getElementById('qe-new').textContent = has ? (fmt(newBase) + ' ' + base) : '—';
+  var d = document.getElementById('qe-diff');
+  d.textContent = has ? ((diff > 0 ? '+' : '') + fmt(diff) + ' ' + base) : '—';
+  d.style.color = !has ? '' : (diff > 0 ? '#157347' : (diff < 0 ? '#b02a37' : ''));
+}
+
+function saveQtyEdit() {
+  if (!QE) return;
+  var loc = document.getElementById('qe-loc').value;
+  var unit = document.getElementById('qe-unit').value;
+  var raw = document.getElementById('qe-qty').value;
+  if (String(raw).trim() === '') return toast('اكتب الكمية الجديدة', true);
+  var reason = document.getElementById('qe-reason').value;
+  var notes = document.getElementById('qe-notes').value;
+  call('stock.setQty', { itemCode: QE.item['كود الصنف'], location: loc, unit: unit,
+    qty: num(raw), reason: reason, notes: notes }).then(function (res) {
+    closeModal();
+    toast('تم التعديل: ' + fmt(res.before) + ' ← ' + fmt(res.after) + ' ' + (res.unit || ''));
     return loadAll().then(function () { go('stock'); });
   }).catch(function (e) { toast(e.message, true); });
 }
@@ -1428,7 +1518,7 @@ function screenCustomers() {
 function openCustomerForm() {
   openModal('<h2>عميل جديد</h2>' +
     '<label>الاسم</label><input id="cu-name">' +
-    '<label>الهاتف</label><input id="cu-phone" inputmode="tel">' +
+    '<label>الهاتف</label><input id="cu-phone" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx">' +
     '<label>العنوان</label><input id="cu-address">' +
     '<div class="row2"><div><label>رصيد افتتاحي</label><input id="cu-open" type="number" step="any"></div>' +
     '<div><label>حد ائتماني</label><input id="cu-limit" type="number" step="any"></div></div>' +
@@ -1548,7 +1638,7 @@ function openSupplierForm(code) {
   if (types.indexOf(cur) < 0) types.push(cur);
   openModal('<h2>' + (sup ? 'تعديل مورد' : 'مورد جديد') + '</h2>' +
     '<label>الاسم</label><input id="su-name" value="' + esc(sup ? sup['الاسم'] : '') + '">' +
-    '<label>رقم التليفون</label><input id="su-phone" inputmode="tel" value="' + esc(sup ? sup['الهاتف'] : '') + '">' +
+    '<label>رقم التليفون</label><input id="su-phone" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx" value="' + esc(sup ? sup['الهاتف'] : '') + '">' +
     '<label>النوع</label><select id="su-type">' + types.map(function (t) {
       return '<option' + (t === cur ? ' selected' : '') + '>' + esc(t) + '</option>';
     }).join('') + '</select>' +
@@ -1575,10 +1665,16 @@ function saveSupplier(code) {
 
 /* ---------- واتساب: كشف حساب جاهز ---------- */
 function waPhone(raw) {
-  var d = String(raw || '').replace(/[^0-9]/g, '');
+  var d = String(raw || '').replace(/[٠-٩]/g, function (x) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(x)); })
+    .replace(/[^0-9]/g, '');
   if (!d) return '';
   if (d.indexOf('00') === 0) d = d.slice(2);
-  if (d.charAt(0) === '0') d = '20' + d.slice(1);
+  /* رقم دولي أصلاً: 201022325149 */
+  if (d.indexOf('20') === 0 && d.length >= 11) return d;
+  /* رقم مصري بالصفر: 01022325149 ← 201022325149 */
+  if (d.charAt(0) === '0') return '20' + d.slice(1);
+  /* رقم مصري اتشال منه الصفر: 1022325149 ← 201022325149 */
+  if (d.length === 10 && d.charAt(0) === '1') return '20' + d;
   return d;
 }
 
@@ -1902,7 +1998,7 @@ function openUserForm() {
       return '<option>' + esc(r) + '</option>';
     }).join('') + '</select>' +
     '<label>رمز الدخول</label><input id="us-pin" inputmode="numeric">' +
-    '<label>الهاتف</label><input id="us-phone" inputmode="tel">' +
+    '<label>الهاتف</label><input id="us-phone" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx">' +
     '<button class="btn" onclick="saveUser()">حفظ</button>' +
     '<button class="btn ghost" onclick="closeModal()">إلغاء</button>');
 }
