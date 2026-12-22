@@ -2807,14 +2807,16 @@ function loadInvoices() {
   call('sales.list', { from: InvList.from, to: InvList.to }).then(function (rows) {
     rows = rows || [];
     if (InvList.status) rows = rows.filter(function (r) { return r['الحالة'] === InvList.status; });
-    var tTotal = 0, tPaid = 0, tRemain = 0, tProfit = 0;
+    var tTotal = 0, tPaid = 0, tRemain = 0, tProfit = 0, cancelled = 0;
     for (var i = 0; i < rows.length; i++) {
+      if (rows[i]['الحالة'] === 'ملغاة') { cancelled++; continue; }
       tTotal += num(rows[i]['إجمالي الفاتورة']);
       tPaid += num(rows[i]['المدفوع']);
       tRemain += num(rows[i]['المتبقي']);
-      if (rows[i]['الحالة'] !== 'ملغاة') tProfit += num(rows[i]['الربح']);
+      tProfit += num(rows[i]['الربح']);
     }
-    var h = '<div class="kpis">' + kpi('عدد الفواتير', String(rows.length)) +
+    var h = '<div class="kpis">' + kpi('عدد الفواتير', String(rows.length - cancelled)) +
+      (cancelled ? kpi('ملغاة', String(cancelled), 'warn') : '') +
       kpi('إجمالي المبيعات', money(tTotal)) + kpi('المتبقي على العملاء', money(tRemain), tRemain > 0 ? 'warn' : 'good') +
       kpi('إجمالي الربح', money(tProfit), tProfit < 0 ? 'bad' : 'good') + '</div>';
     if (!rows.length) {
