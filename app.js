@@ -949,6 +949,7 @@ function screenSale() {
     '<div class="row2"><div><label>الموقع</label><select id="sl-loc">' +
     locs.map(function (l) { return '<option value="' + esc(l['كود الموقع']) + '">' + esc(l['الاسم']) + '</option>'; }).join('') +
     '</select></div><div><label>المتاح</label><input id="sl-avail" readonly></div></div>' +
+    '<div class="hint" id="sl-loadhint"></div>' +
     '<div class="hint" id="sl-conv"></div>' +
     '<button class="btn secondary" onclick="saleAddLine()">إضافة للفاتورة</button></div>';
 
@@ -1094,6 +1095,12 @@ function saleItemChange() {
     du = defaultUnit(item, 'sale');
   }
   sel.value = du;
+  var lh = document.getElementById('sl-loadhint');
+  if (lh) {
+    lh.textContent = isLoadItem(item)
+      ? 'الوحدات: ' + LOAD_UNITS.map(function (n) { var sz = loadUnitSize(n); return n + ' = ' + (sz > 0 ? fmt(sz) + ' م³' : 'مش محدد'); }).join(' / ') + ' / بالمتر'
+      : '';
+  }
   var sug = suggestPrice(item, du);
   document.getElementById('sl-price').value = sug ? sug.value : (num(item['سعر البيع الافتراضي']) || '');
   if (item['الموقع الافتراضي']) document.getElementById('sl-loc').value = item['الموقع الافتراضي'];
