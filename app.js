@@ -198,7 +198,7 @@ function cachedCall(action, payload, apply, onErr) {
     }
     stampRender();
   }).catch(function (e) {
-    if (shown) toast('مفيش نت — بتعرض آخر نسخة محفوظة', true);
+    if (shown && S.token) toast('مفيش نت — بتعرض آخر نسخة محفوظة', true);
     else if (onErr) onErr(e);
     else toast(e.message, true);
   });
@@ -3026,7 +3026,7 @@ var SCREENS = {
     S.token = saved;
     render();
     loadAll().catch(function () {
-      if (S.loaded) { toast('مفيش نت — بتعرض آخر نسخة محفوظة', true); stampRender(); return; }
+      if (S.loaded && S.token) { toast('مفيش نت — بتعرض آخر نسخة محفوظة', true); stampRender(); return; }
       S.token = ''; localStorage.removeItem('depot_token'); render();
     });
   } else {
