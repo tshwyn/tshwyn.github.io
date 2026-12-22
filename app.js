@@ -129,7 +129,7 @@ var S_PENDING = false; /* في تحديث جديد لسه ما اتعرضش */
 
 /* أوامر قراءة بس — أي أمر تاني بيعتبر كتابة ويلغي الكاش */
 var READ_ACTIONS = {
-  'bootstrap': 1, 'sales.list': 1, 'sales.print': 1, 'stock.moves': 1, 'cash.statement': 1,
+  'bootstrap': 1, 'sales.list': 1, 'sales.print': 1, 'sales.scheduled': 1, 'stock.moves': 1, 'cash.statement': 1,
   'users.list': 1, 'purchases.list': 1, 'customers.openInvoices': 1, 'items.usage': 1,
   'suppliers.usage': 1, 'customers.statement': 1, 'suppliers.statement': 1,
   'reports.pl': 1, 'reports.byItem': 1, 'reports.byInvoice': 1, 'reports.balances': 1,
@@ -292,7 +292,7 @@ var TITLES = {
   customers: 'العملاء', customer: 'كشف حساب عميل', suppliers: 'الموردون',
   supplier: 'كشف حساب مورد', cash: 'الخزينة والبنوك', reports: 'التقارير',
   settings: 'الإعدادات', invoice: 'فاتورة', stockmove: 'حركة مخزنية', calc: 'الحاسبة',
-  cashier: 'الكاشير', retail: 'بيع قطاعي بالكيلو', invoices: 'الفواتير'
+  cashier: 'الكاشير', retail: 'بيع قطاعي بالكيلو', invoices: 'الفواتير', scheduled: 'أوردرات مجدولة'
 };
 
 function tabbar() {
@@ -424,11 +424,21 @@ function can(p) {
 /* ---------- الرئيسية ---------- */
 function screenHome() {
   var d = S.d.dashboard || {};
-  var h = '<div class="grid">';
+  var sch = S.d.scheduled || {};
+  var h = '';
+  if (sch.late || sch.today || sch.tomorrow) {
+    h += '<div class="card" style="background:#fff4e5;border:1px solid #f0c36d"><h2>تسليمات مستحقة</h2>' +
+      '<div class="kpis">' +
+      (sch.late ? kpi('متأخرة', String(sch.late), 'bad') : '') +
+      kpi('النهاردة', String(sch.today || 0), 'warn') + kpi('بكرة', String(sch.tomorrow || 0)) + '</div>' +
+      '<button class="btn secondary" onclick="go(\'scheduled\')">افتح الأوردرات المجدولة</button></div>';
+  }
+  h += '<div class="grid">';
   h += tile('cashier', 'sale', 'الكاشير', true);
   h += tile('retail', 'items', 'بيع قطاعي (كيلو)');
   h += tile('sale', 'sale', 'بيع جديد');
   h += tile('invoices', 'receipt', 'الفواتير');
+  h += tile('scheduled', 'receipt', 'أوردرات مجدولة');
   h += tile('purchase', 'purchase', 'شراء جديد');
   h += tile('receipt', 'receipt', 'تحصيل من عميل');
   h += tile('payment', 'payment', 'سداد لمورد');
@@ -488,6 +498,68 @@ function openInvoice(no) {
   }, function (e) { toast(e.message, true); });
 }
 
+function fmtDue(v) {
+  var s = String(v || '');
+  if (!s) return '';
+  var d = s.slice(0, 10), t = s.length > 10 ? s.slice(11, 16) : '';
+  return d + (t ? ' الساعة ' + t : '');
+}
+
+function markDelivered(no) {
+  openModal('<h2>تأكيد التسليم</h2>' +
+    '<div class="hint">الفاتورة ' + esc(no) + ' هتتحول لأوردر متسلم النهاردة وتخرج من قائمة الأوردرات المجدولة.</div>' +
+    '<button class="btn" onclick="doMarkDelivered(\'' + esc(no) + '\')">أيوه، اتسلم</button>' +
+    '<button class="btn ghost" onclick="closeModal()">رجوع</button>');
+}
+
+function doMarkDelivered(no) {
+  call('sales.deliver', { invoice: no }).then(function () {
+    closeModal();
+    toast('الأوردر ' + no + ' اتسلم');
+    return loadAll();
+  }).then(function () { go('scheduled'); }).catch(function (e) { toast(e.message, true); });
+}
+
+function screenScheduled() {
+  var h = '<div class="card"><h2>أوردرات مجدولة</h2>' +
+    '<div class="hint">كل الأوردرات اللي لسه ما اتسلمتش، مرتبة بميعاد التسليم. المتأخر بالأحمر.</div>' +
+    '<div id="sd-box" class="empty">جارٍ التحميل…</div></div>';
+  setTimeout(loadScheduled, 0);
+  return h;
+}
+
+function loadScheduled() {
+  cachedCall('sales.scheduled', {}, function (rows) {
+    var box = document.getElementById('sd-box');
+    if (!box) return;
+    rows = rows || [];
+    var late = rows.filter(function (r) { return r.overdue; }).length;
+    var val = rows.reduce(function (a, r) { return a + num(r.total); }, 0);
+    var h = '<div class="kpis">' + kpi('أوردرات مفتوحة', String(rows.length)) +
+      (late ? kpi('متأخرة', String(late), 'bad') : '') + kpi('قيمة الأوردرات', money(val)) + '</div>';
+    if (!rows.length) { box.className = ''; box.innerHTML = h + '<div class="empty">مفيش أوردرات مجدولة</div>'; return; }
+    h += '<div class="scroll-x"><table><tr><th>الفاتورة</th><th>ميعاد التسليم</th><th>العميل</th>' +
+      '<th>الإجمالي</th><th>المتبقي</th><th></th></tr>' +
+      rows.map(function (r) {
+        var when = esc(r.due) + (r.dueTime ? ' ' + esc(r.dueTime) : '');
+        var lbl = r.overdue ? '<div class="small" style="color:#b00020">متأخر ' + Math.abs(r.daysLeft) + ' يوم</div>'
+          : (r.daysLeft === 0 ? '<div class="small" style="color:#8a5a00">النهاردة</div>'
+          : (r.daysLeft === 1 ? '<div class="small">بكرة</div>' : '<div class="small">بعد ' + r.daysLeft + ' يوم</div>'));
+        return '<tr' + (r.overdue ? ' style="background:#fde8e8"' : '') + '>' +
+          '<td onclick="openInvoice(\'' + esc(r.invoice) + '\')">' + esc(r.invoice) + '</td>' +
+          '<td>' + when + lbl + '</td>' +
+          '<td>' + esc(r.customerName) + (r.phone ? '<div class="small" dir="ltr">' + esc(r.phone) + '</div>' : '') + '</td>' +
+          '<td class="num">' + fmt(r.total) + '</td><td class="num">' + fmt(r.remaining) + '</td>' +
+          '<td><button class="btn secondary" style="font-size:11px;padding:4px 8px" onclick="markDelivered(\'' + esc(r.invoice) + '\')">تم التسليم</button></td></tr>';
+      }).join('') + '</table></div>';
+    box.className = '';
+    box.innerHTML = h;
+  }, function (e) {
+    var b = document.getElementById('sd-box');
+    if (b) { b.className = ''; b.innerHTML = '<div class="hint">' + esc(e.message) + '</div>'; }
+  });
+}
+
 function openInvoiceCancel(no) {
   openModal('<h2>إلغاء الفاتورة ' + esc(no) + '</h2>' +
     '<div class="hint">الفاتورة هتفضل في السجل بحالة «ملغاة»، والمخزون والخزينة ورصيد العميل هيرجعوا زي ما كانوا قبلها. ده الخيار الآمن لو عايز تحتفظ بالأثر.</div>' +
@@ -544,6 +616,8 @@ function screenInvoice() {
     '<div class="small">العميل: ' + (data.customer ? esc(data.customer['الاسم']) : 'نقدي') +
       (data.customer && data.customer['الهاتف'] ? ' — تليفون: <span dir="ltr">' + esc(data.customer['الهاتف']) + '</span>' : '') +
       (data.customer ? ' <span style="opacity:.55">(' + esc(inv['العميل']) + ')</span>' : '') + '</div>' +
+    (inv['ميعاد التسليم'] ? '<div class="small">التسليم: ' + esc(fmtDue(inv['ميعاد التسليم'])) + ' — ' +
+      (inv['حالة التسليم'] === 'تم التسليم' ? 'تم التسليم ' + esc(String(inv['تاريخ التسليم الفعلي'] || '').slice(0, 10)) : '<b style="color:#8a5a00">لسه ما اتسلمش</b>') + '</div>' : '') +
     '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th>' +
     '<th>السعر</th><th>الإجمالي</th></tr>' +
     lines.map(function (l) {
@@ -569,6 +643,7 @@ function screenInvoice() {
     '<button class="btn" onclick="window.print()">طباعة / PDF</button>' +
     (data.customer && data.customer['الهاتف'] ? '<button class="btn secondary" onclick="waCustomer(\'' + esc(inv['العميل']) + '\')">واتساب العميل</button>' : '') +
     (can('sales.create') ? '<button class="btn secondary" onclick="openInvoiceEdit(\'' + esc(inv['رقم الفاتورة']) + '\')">تعديل الفاتورة</button>' : '') +
+    (inv['ميعاد التسليم'] && inv['حالة التسليم'] !== 'تم التسليم' && can('sales.create') ? '<button class="btn" style="background:#0f5132;color:#fff" onclick="markDelivered(\'' + esc(inv['رقم الفاتورة']) + '\')">تم التسليم</button>' : '') +
     (can('sales.cancel') ? '<button class="btn secondary" onclick="openInvoiceCancel(\'' + esc(inv['رقم الفاتورة']) + '\')">إلغاء الفاتورة</button>' : '') +
     (can('sales.cancel') ? '<button class="btn secondary" style="background:#b00020;color:#fff" onclick="openInvoiceDelete(\'' + esc(inv['رقم الفاتورة']) + '\')">حذف الفاتورة</button>' : '') +
     '<button class="btn secondary" onclick="go(\'invoices\')">كل الفواتير</button>' +
@@ -879,7 +954,14 @@ function screenSale() {
     '<label>ملاحظات</label><input id="sl-notes">' +
     '</div>';
 
-  h += '<div class="card"><h2>٤. النقل (منفصل عن سعر المواد)</h2>' +
+  h += '<div class="card"><h2>٤. التسليم</h2>' +
+    '<label>هيتسلم إمتى؟</label>' +
+    '<select id="sl-dmode" onchange="saleDeliveryChange()">' +
+    '<option value="">تسليم النهارده</option>' +
+    '<option value="later"' + (Sale.delivery === 'later' ? ' selected' : '') + '>مجدول في ميعاد</option></select>' +
+    '<div id="sl-dbox">' + deliveryBox() + '</div></div>';
+
+  h += '<div class="card"><h2>٥. النقل (منفصل عن سعر المواد)</h2>' +
     '<label>طريقة النقل</label><select id="sl-vehicle" onchange="saleVehicleChange()">' +
     VEHICLES.map(function (v) {
       return '<option value="' + esc(v) + '"' + (Sale.vehicle === v ? ' selected' : '') + '>' + esc(v) + '</option>';
@@ -1079,6 +1161,20 @@ function saleReset() {
   render();
 }
 
+function deliveryBox() {
+  if (Sale.delivery !== 'later') return '<div class="hint">الفاتورة بتتحسب كمستلمة فورًا. لو الأوردر مجدول اختار «مجدول في ميعاد».</div>';
+  return '<label>تاريخ ووقت التسليم</label>' +
+    '<input id="sl-due" type="datetime-local" value="' + esc(Sale.due || '') + '" onchange="Sale.due=this.value">' +
+    '<div class="hint">الكميات بتتحجز من المخزون من دلوقتي، والأوردر بيظهر في «أوردرات مجدولة» لحد ما تضغط «تم التسليم».</div>';
+}
+
+function saleDeliveryChange() {
+  var el = document.getElementById('sl-dmode');
+  Sale.delivery = el && el.value === 'later' ? 'later' : '';
+  var box = document.getElementById('sl-dbox');
+  if (box) box.innerHTML = deliveryBox();
+}
+
 function saleSave() {
   if (Busy) return;
   if (!Sale.lines.length) return toast('أضف صنفًا واحدًا على الأقل', true);
@@ -1103,12 +1199,13 @@ function saleSave() {
     payMethod: document.getElementById('sl-method').value,
     account: document.getElementById('sl-account').value,
     notes: document.getElementById('sl-notes').value,
+    deliveryDate: Sale.delivery === 'later' && document.getElementById('sl-due') ? document.getElementById('sl-due').value : '',
     clientKey: Sale.clientKey
   };
   call('sales.create', payload).then(function (res) {
     Busy = false;
     toast('تم حفظ الفاتورة ' + res.invoice['رقم الفاتورة']);
-    Sale = { lines: [], transportMode: 'بدون نقل', charge: '', cost: '', carrier: '', clientKey: uuid() };
+    Sale = { lines: [], transportMode: 'بدون نقل', charge: '', cost: '', carrier: '', delivery: '', due: '', clientKey: uuid() };
     return loadAll().then(function () { openInvoice(res.invoice['رقم الفاتورة']); });
   }).catch(function (e) {
     Busy = false;
@@ -3048,7 +3145,7 @@ function loadInvoices() {
       return;
     }
     h += '<div class="scroll-x"><table><tr><th>الفاتورة</th><th>التاريخ</th><th>العميل</th>' +
-      '<th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الربح</th><th>الحالة</th></tr>' +
+      '<th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الربح</th><th>التسليم</th><th>الحالة</th></tr>' +
       rows.map(function (r) {
         var cancelled = r['الحالة'] === 'ملغاة';
         var p = num(r['الربح']);
@@ -3060,6 +3157,7 @@ function loadInvoices() {
           '<td class="num">' + fmt(r['المدفوع']) + '</td>' +
           '<td class="num" style="color:' + (num(r['المتبقي']) > 0 ? '#b00020' : '#0f5132') + '">' + fmt(r['المتبقي']) + '</td>' +
           '<td class="num" style="color:' + (p < 0 ? '#b00020' : '#0f5132') + '">' + (p < 0 ? '- ' + fmt(Math.abs(p)) : fmt(p)) + '</td>' +
+          '<td class="small">' + (r['ميعاد التسليم'] ? (r['حالة التسليم'] === 'تم التسليم' ? 'اتسلم' : esc(String(r['ميعاد التسليم']).slice(0, 10))) : '') + '</td>' +
           '<td class="small">' + esc(r['الحالة']) + '</td></tr>';
       }).join('') + '</table></div>' +
       '<div class="hint">اضغط على أي فاتورة تفتحها. عايز تعدّلها؟ من داخل الفاتورة اضغط «تعديل الفاتورة».</div>';
@@ -3077,7 +3175,7 @@ var SCREENS = {
   customers: screenCustomers, customer: screenCustomer, suppliers: screenSuppliers,
   supplier: screenSupplier, cash: screenCash, reports: screenReports, settings: screenSettings,
   invoice: screenInvoice, invoiceEdit: screenInvoiceEdit, cashier: screenCashier, retail: screenRetail,
-  invoices: screenInvoices, calc: screenCalc
+  invoices: screenInvoices, scheduled: screenScheduled, calc: screenCalc
 };
 
 (function init() {
