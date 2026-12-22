@@ -505,6 +505,22 @@ function fmtDue(v) {
   return d + (t ? ' الساعة ' + t : '');
 }
 
+function openNotDelivered(no) {
+  openModal('<h2 style="color:#8a5a00">لم يتم التسليم — ' + esc(no) + '</h2>' +
+    '<div class="hint">هيتم: رجوع كل كميات الفاتورة للمخزون، ورد الفلوس اللي اتحصلت فعلًا للعميل من الخزينة، ويرجع رصيد العميل زي ما كان. ' +
+    'الفاتورة هتفضل في السجل بحالة «لم يتم التسليم» — مش هتتمسح.</div>' +
+    '<button class="btn" style="background:#8a5a00" onclick="doNotDelivered(\'' + esc(no) + '\')">أيوه، لم يتم التسليم</button>' +
+    '<button class="btn ghost" onclick="closeModal()">رجوع</button>');
+}
+
+function doNotDelivered(no) {
+  call('sales.notDelivered', { invoice: no }).then(function (r) {
+    closeModal();
+    toast('الفاتورة ' + no + ': رجع المخزون ورد مبلغ ' + fmt(r.refunded));
+    return loadAll();
+  }).then(function () { go('invoices'); }).catch(function (e) { toast(e.message, true); });
+}
+
 function markDelivered(no) {
   openModal('<h2>تأكيد التسليم</h2>' +
     '<div class="hint">الفاتورة ' + esc(no) + ' هتتحول لأوردر متسلم النهاردة وتخرج من قائمة الأوردرات المجدولة.</div>' +
@@ -550,7 +566,8 @@ function loadScheduled() {
           '<td>' + when + lbl + '</td>' +
           '<td>' + esc(r.customerName) + (r.phone ? '<div class="small" dir="ltr">' + esc(r.phone) + '</div>' : '') + '</td>' +
           '<td class="num">' + fmt(r.total) + '</td><td class="num">' + fmt(r.remaining) + '</td>' +
-          '<td><button class="btn secondary" style="font-size:11px;padding:4px 8px" onclick="markDelivered(\'' + esc(r.invoice) + '\')">تم التسليم</button></td></tr>';
+          '<td><button class="btn secondary" style="font-size:11px;padding:4px 8px" onclick="markDelivered(\'' + esc(r.invoice) + '\')">تم التسليم</button>' +
+          '<button class="btn ghost" style="font-size:11px;padding:4px 8px;margin-top:4px" onclick="openNotDelivered(\'' + esc(r.invoice) + '\')">لم يتم</button></td></tr>';
       }).join('') + '</table></div>';
     box.className = '';
     box.innerHTML = h;
@@ -612,11 +629,14 @@ function screenInvoice() {
   var inv = data.invoice, lines = data.lines, st = data.settings || {};
   var h = '<div class="card"><h2>' + esc(st['اسم التشوين'] || 'تشوين مواد البناء') + '</h2>' +
     (st['رقم تليفون المحل'] ? '<div class="small" dir="ltr">' + esc(st['رقم تليفون المحل']) + '</div>' : '') +
-    '<div class="small">فاتورة بيع رقم ' + esc(inv['رقم الفاتورة']) + ' — ' + esc(String(inv['التاريخ']).slice(0, 10)) + '</div>' +
+    '<div class="small">فاتورة بيع رقم ' + esc(inv['رقم الفاتورة']) + ' — ' + esc(String(inv['التاريخ']).slice(0, 10)) +
+      (inv['الحالة'] === 'لم يتم التسليم' ? ' — <b style="color:#8a5a00">لم يتم التسليم (البضاعة رجعت والفلوس ردّت)</b>' : '') +
+      (inv['الحالة'] === 'ملغاة' ? ' — <b style="color:#b00020">ملغاة</b>' : '') + '</div>' +
     '<div class="small">العميل: ' + (data.customer ? esc(data.customer['الاسم']) : 'نقدي') +
       (data.customer && data.customer['الهاتف'] ? ' — تليفون: <span dir="ltr">' + esc(data.customer['الهاتف']) + '</span>' : '') +
       (data.customer ? ' <span style="opacity:.55">(' + esc(inv['العميل']) + ')</span>' : '') + '</div>' +
-    (inv['ميعاد التسليم'] ? '<div class="small">التسليم: ' + esc(fmtDue(inv['ميعاد التسليم'])) + ' — ' +
+    (inv['ميعاد التسليم'] ? '<div class="small">التسليم: ' + esc(String(inv['ميعاد التسليم']).slice(0, 10)) +
+      (inv['وقت التسليم'] ? ' الساعة ' + esc(inv['وقت التسليم']) : '') + ' — ' +
       (inv['حالة التسليم'] === 'تم التسليم' ? 'تم التسليم ' + esc(String(inv['تاريخ التسليم الفعلي'] || '').slice(0, 10)) : '<b style="color:#8a5a00">لسه ما اتسلمش</b>') + '</div>' : '') +
     '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th>' +
     '<th>السعر</th><th>الإجمالي</th></tr>' +
@@ -644,6 +664,7 @@ function screenInvoice() {
     (data.customer && data.customer['الهاتف'] ? '<button class="btn secondary" onclick="waCustomer(\'' + esc(inv['العميل']) + '\')">واتساب العميل</button>' : '') +
     (can('sales.create') ? '<button class="btn secondary" onclick="openInvoiceEdit(\'' + esc(inv['رقم الفاتورة']) + '\')">تعديل الفاتورة</button>' : '') +
     (inv['ميعاد التسليم'] && inv['حالة التسليم'] !== 'تم التسليم' && can('sales.create') ? '<button class="btn" style="background:#0f5132;color:#fff" onclick="markDelivered(\'' + esc(inv['رقم الفاتورة']) + '\')">تم التسليم</button>' : '') +
+    (inv['الحالة'] !== 'لم يتم التسليم' && inv['الحالة'] !== 'ملغاة' && can('sales.cancel') ? '<button class="btn secondary" style="background:#8a5a00;color:#fff" onclick="openNotDelivered(\'' + esc(inv['رقم الفاتورة']) + '\')">لم يتم التسليم</button>' : '') +
     (can('sales.cancel') ? '<button class="btn secondary" onclick="openInvoiceCancel(\'' + esc(inv['رقم الفاتورة']) + '\')">إلغاء الفاتورة</button>' : '') +
     (can('sales.cancel') ? '<button class="btn secondary" style="background:#b00020;color:#fff" onclick="openInvoiceDelete(\'' + esc(inv['رقم الفاتورة']) + '\')">حذف الفاتورة</button>' : '') +
     '<button class="btn secondary" onclick="go(\'invoices\')">كل الفواتير</button>' +
