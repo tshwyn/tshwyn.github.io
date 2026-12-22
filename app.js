@@ -386,7 +386,8 @@ function openInvoiceEdit(no) {
     var inv = data.invoice;
     InvEdit = {
       inv: no,
-      customer: inv['العميل'],
+      date: String(inv['التاريخ'] || '').slice(0, 10),
+      customer: inv['العميل'] === 'نقدي' ? '' : inv['العميل'],
       customerName: data.customer ? data.customer['الاسم'] : (inv['العميل'] === 'نقدي' ? 'نقدي' : inv['العميل']),
       mode: inv['جهة تحمل النقل'] || 'بدون نقل',
       charge: num(inv['أجرة النقل']),
@@ -415,6 +416,9 @@ function invoiceEditCapture() {
   if (d) InvEdit.discount = num(d.value);
   if (pa) InvEdit.paid = num(pa.value);
   if (n) InvEdit.notes = n.value;
+  var dt = document.getElementById('ie-date'), cu = document.getElementById('ie-customer');
+  if (dt && dt.value) InvEdit.date = dt.value;
+  if (cu) InvEdit.customer = cu.value;
 }
 
 function invoiceEditAddItem() {
@@ -454,8 +458,14 @@ function screenInvoiceEdit() {
   if (!InvEdit) return '<div class="card">لا توجد فاتورة للتعديل</div>';
   var items = S.d.items || [];
   var h = '<div class="card"><h2>تعديل الفاتورة ' + esc(InvEdit.inv) + '</h2>' +
-    '<div class="small">العميل: ' + esc(InvEdit.customerName) + '</div>' +
-    '<div class="hint">عدّل الكميات أو الأسعار أو احذف بند، وبعد الحفظ المخزون ورصيد العميل يتظبطوا تلقائيًا.</div>';
+    '<div class="row2" style="margin-top:8px"><div><label>التاريخ</label><input id="ie-date" type="date" value="' +
+      esc(InvEdit.date || '') + '"></div>' +
+    '<div><label>العميل</label><select id="ie-customer"><option value="">نقدي</option>' +
+      (S.d.customers || []).map(function (c) {
+        return '<option value="' + esc(c['كود العميل']) + '"' +
+          (InvEdit.customer === c['كود العميل'] ? ' selected' : '') + '>' + esc(c['الاسم']) + '</option>';
+      }).join('') + '</select></div></div>' +
+    '<div class="hint">عدّل البنود والكميات والأسعار والخصم والتاريخ والعميل. المخزون والربح ورصيد العميل بيتظبطوا تلقائيًا، وتكلفة البند القديم بتفضل زي ما اتسجلت وقت البيع. تغيير العميل مرفوض لو الفاتورة فيها تحصيل مسجل.</div>';
   h += '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th></th></tr>' +
     (InvEdit.lines.length ? InvEdit.lines.map(function (l, i) {
       return '<tr><td>' + esc(l.name) + '</td>' +
@@ -495,6 +505,7 @@ function invoiceEditSave() {
   var no = InvEdit.inv;
   call('sales.update', {
     invoice: no, lines: lines, discount: num(InvEdit.discount), paid: num(InvEdit.paid),
+    date: InvEdit.date, customer: InvEdit.customer,
     transport: { mode: InvEdit.mode, charge: ch ? num(ch.value) : InvEdit.charge,
       cost: co ? num(co.value) : InvEdit.cost, carrier: InvEdit.carrier || '' },
     payMethod: InvEdit.payMethod, notes: InvEdit.notes
