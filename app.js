@@ -839,9 +839,24 @@ function defaultUnit(item, usage) {
   for (var i = 0; i < us.length; i++) if (us[i][col] === 'نعم') return us[i]['الوحدة'];
   return item['وحدة المخزون'];
 }
+var LOAD_UNITS = ['عزاقة', 'كاريتا', 'جرار كبير'];
+function loadUnitKey(name) {
+  var u = String(name || '');
+  if (u === 'عزاقة' || u === 'عزاقه') return 'مقاس العزاقة (م³)';
+  if (u === 'كاريتا' || u === 'كاريتة' || u === 'كارتة') return 'مقاس الكاريتا (م³)';
+  if (u === 'جرار كبير' || u === 'الجرار الكبير') return 'مقاس الجرار الكبير (م³)';
+  return '';
+}
+function loadUnitSize(name) {
+  var k = loadUnitKey(name);
+  if (!k) return 0;
+  return num((S.d.settings || {})[k]);
+}
+function isLoadItem(item) { return !!item && String(item['وحدة المخزون']) === 'م³'; }
 function unitFactor(item, unit) {
   var us = item['الوحدات'] || [];
   for (var i = 0; i < us.length; i++) if (us[i]['الوحدة'] === unit) return num(us[i]['المعامل']) || 1;
+  if (loadUnitKey(unit)) return loadUnitSize(unit);
   return 1;
 }
 function sackUnit(item) {
@@ -857,7 +872,7 @@ function unitNamed(item, name) {
 /* أجرة اللودر حسب الوحدة (من الإعدادات) */
 function loaderFee(unitName) {
   var st = S.d.settings || {};
-  var key = unitName === 'كاريتة' ? 'أجرة اللودر - كاريتة'
+  var key = (unitName === 'كاريتة' || unitName === 'كاريتا') ? 'أجرة اللودر - كاريتة'
     : (unitName === 'عزاقة' || unitName === 'جرار صغير') ? 'أجرة اللودر - جرار صغير'
     : unitName === 'جرار' ? 'أجرة اللودر - جرار كبير' : '';
   return key ? num(st[key]) : 0;
@@ -867,7 +882,7 @@ function suggestPrice(item, unit) {
   var cost = num(item['متوسط التكلفة']);
   if (!(cost > 0)) return null;
   var f = unitFactor(item, unit) || 1;
-  var fee = loaderFee(unit);
+  var fee = loadUnitKey(unit) ? 0 : loaderFee(unit);
   return { value: Math.round((f * cost + fee) * 100) / 100, meters: q4(f), cost: cost, fee: fee };
 }
 /* سعر الكيلو من سعر الشيكارة، وأي وحدة = سعر الكيلو × معاملها */
@@ -983,6 +998,7 @@ function screenSale() {
     '<div id="sl-dbox">' + deliveryBox() + '</div></div>';
 
   h += '<div class="card"><h2>٥. النقل (منفصل عن سعر المواد)</h2>' +
+    '<div class="hint">النقل على الزبون، وبيتحسب بند لوحده في الفاتورة غير تمن المواد.</div>' +
     '<label>طريقة النقل</label><select id="sl-vehicle" onchange="saleVehicleChange()">' +
     VEHICLES.map(function (v) {
       return '<option value="' + esc(v) + '"' + (Sale.vehicle === v ? ' selected' : '') + '>' + esc(v) + '</option>';
@@ -1062,10 +1078,19 @@ function saleItemChange() {
   if (!item) return;
   var units = item['الوحدات'] || [];
   var sel = document.getElementById('sl-unit');
-  sel.innerHTML = units.map(function (u) {
-    return '<option value="' + esc(u['الوحدة']) + '">' + esc(u['الوحدة']) + '</option>';
-  }).join('');
-  var du = defaultUnit(item, 'sale');
+  var du;
+  if (isLoadItem(item)) {
+    sel.innerHTML = LOAD_UNITS.map(function (n) {
+      var sz = loadUnitSize(n);
+      return '<option value="' + esc(n) + '">' + esc(n) + (sz > 0 ? ' — ' + fmt(sz) + ' م³' : ' — المقاس مش محدد') + '</option>';
+    }).join('');
+    du = LOAD_UNITS[0];
+  } else {
+    sel.innerHTML = units.map(function (u) {
+      return '<option value="' + esc(u['الوحدة']) + '">' + esc(u['الوحدة']) + '</option>';
+    }).join('');
+    du = defaultUnit(item, 'sale');
+  }
   sel.value = du;
   var sug = suggestPrice(item, du);
   document.getElementById('sl-price').value = sug ? sug.value : (num(item['سعر البيع الافتراضي']) || '');
@@ -1084,6 +1109,13 @@ function saleQtyChange() {
   var priceEl = document.getElementById('sl-price');
   if (sug && priceEl) priceEl.value = sug.value;
   var msg = qty && f !== 1 ? 'الكمية تعادل ' + stockText(item, base) : '';
+  if (isLoadItem(item) && loadUnitKey(unit)) {
+    var sz = loadUnitSize(unit);
+    msg = sz > 0
+      ? unit + ' = ' + fmt(sz) + ' م³ — تكلفة الوحدة = ' + fmt(sz) + ' × ' + fmt(num(item['متوسط التكلفة'])) +
+        ' = ' + fmt(q4(sz * num(item['متوسط التكلفة']))) + ' ' + cur()
+      : 'مقاس «' + unit + '» مش محدد — حدده من الإعدادات الأول';
+  }
   if (sug) {
     msg += (msg ? ' — ' : '') + 'السعر: ' + fmt(sug.meters) + ' م × ' + fmt(sug.cost) +
       (sug.fee ? ' + لودر ' + fmt(sug.fee) : '') + ' = ' + fmt(sug.value);
@@ -1103,6 +1135,9 @@ function saleAddLine() {
   var qty = num(document.getElementById('sl-qty').value);
   var price = num(document.getElementById('sl-price').value);
   if (!(qty > 0)) return toast('أدخل كمية صحيحة', true);
+  if (loadUnitKey(unit) && !(loadUnitSize(unit) > 0)) {
+    return toast('مقاس «' + unit + '» مش محدد — حدده من الإعدادات الأول', true);
+  }
   var f = unitFactor(item, unit);
   Sale.lines.push({ itemCode: item['كود الصنف'], name: item['الاسم'], unit: unit, qty: qty,
     price: price, total: q4(qty * price), qtyBase: q4(qty * f), baseUnit: item['وحدة المخزون'],
