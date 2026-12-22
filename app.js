@@ -160,7 +160,7 @@ var TITLES = {
   customers: 'العملاء', customer: 'كشف حساب عميل', suppliers: 'الموردون',
   supplier: 'كشف حساب مورد', cash: 'الخزينة والبنوك', reports: 'التقارير',
   settings: 'الإعدادات', invoice: 'فاتورة', stockmove: 'حركة مخزنية', calc: 'الحاسبة',
-  cashier: 'الكاشير', retail: 'بيع قطاعي بالكيلو'
+  cashier: 'الكاشير', retail: 'بيع قطاعي بالكيلو', invoices: 'الفواتير'
 };
 
 function tabbar() {
@@ -273,6 +273,7 @@ function screenHome() {
   h += tile('cashier', 'sale', 'الكاشير', true);
   h += tile('retail', 'items', 'بيع قطاعي (كيلو)');
   h += tile('sale', 'sale', 'بيع جديد');
+  h += tile('invoices', 'receipt', 'الفواتير');
   h += tile('purchase', 'purchase', 'شراء جديد');
   h += tile('receipt', 'receipt', 'تحصيل من عميل');
   h += tile('payment', 'payment', 'سداد لمورد');
@@ -365,6 +366,7 @@ function screenInvoice() {
     '<button class="btn" onclick="window.print()">طباعة / PDF</button>' +
     (data.customer && data.customer['الهاتف'] ? '<button class="btn secondary" onclick="waCustomer(\'' + esc(inv['العميل']) + '\')">واتساب العميل</button>' : '') +
     (can('sales.create') ? '<button class="btn secondary" onclick="openInvoiceEdit(\'' + esc(inv['رقم الفاتورة']) + '\')">تعديل الفاتورة</button>' : '') +
+    '<button class="btn secondary" onclick="go(\'invoices\')">كل الفواتير</button>' +
     '<button class="btn secondary" onclick="go(\'home\')">رجوع</button></div>' +
     '<div class="hint">لحفظ PDF من الهاتف: اضغط طباعة ثم اختر «حفظ كـ PDF».</div></div>';
   return h;
@@ -1566,13 +1568,29 @@ function openItemForm(code) {
     }).join('') + '</select></div>' +
     '<div><label>حد التنبيه</label><input id="it-min" type="number" inputmode="decimal" step="any" value="' +
     (item ? num(item['حد التنبيه']) : 0) + '"></div></div>' +
-    '<label>سعر البيع الافتراضي</label><input id="it-price" type="number" inputmode="decimal" step="any" value="' +
-    (item ? num(item['سعر البيع الافتراضي']) : '') + '">' +
+    '<div class="row2"><div><label>سعر الشراء (التكلفة)</label><input id="it-cost" type="number" inputmode="decimal" step="any" ' +
+      (item ? 'readonly ' : '') + 'value="' + (item ? num(item['متوسط التكلفة']) : '') + '" oninput="itemMargin()"></div>' +
+    '<div><label>سعر البيع</label><input id="it-price" type="number" inputmode="decimal" step="any" value="' +
+      (item ? num(item['سعر البيع الافتراضي']) : '') + '" oninput="itemMargin()"></div></div>' +
+    '<div class="hint" id="it-margin"></div>' +
     '<label>الوحدات والتحويلات (كل سطر: الوحدة:المعامل)</label>' +
     '<textarea id="it-units" rows="5">' + esc(unitsText) + '</textarea>' +
     '<div class="hint">مثال رمل: متر:1 ثم نقلة:48 ثم جرار:4 ثم عزاقة:2 ثم كاريتة:1 — مثال أسمنت: كجم:1 ثم شيكارة:50 ثم طن:1000</div>' +
     '<button class="btn" onclick="saveItem(\'' + esc(code || '') + '\')">حفظ</button>' +
     '<button class="btn ghost" onclick="closeModal()">إلغاء</button>');
+  setTimeout(itemMargin, 0);
+}
+
+function itemMargin() {
+  var box = document.getElementById('it-margin');
+  if (!box) return;
+  var c = num((document.getElementById('it-cost') || {}).value);
+  var p = num((document.getElementById('it-price') || {}).value);
+  if (!(p > 0)) { box.textContent = 'اكتب سعر البيع — هو اللي هيظهر في شاشة البيع.'; return; }
+  var d = q4(p - c);
+  box.innerHTML = 'الربح للوحدة: <b style="color:' + (d < 0 ? '#b00020' : '#0f5132') + '">' +
+    (d < 0 ? 'خسارة ' : '') + fmt(Math.abs(d)) + ' ' + esc(cur()) + '</b>' +
+    (c > 0 ? ' — نسبة الربح ' + fmt(q4(d / p * 100)) + '%' : '');
 }
 
 function saveItem(code) {
@@ -1591,6 +1609,7 @@ function saveItem(code) {
     baseUnit: document.getElementById('it-base').value,
     defaultLocation: document.getElementById('it-loc').value,
     minQty: num(document.getElementById('it-min').value),
+    avgCost: num((document.getElementById('it-cost') || {}).value),
     defaultSalePrice: num(document.getElementById('it-price').value),
     units: units
   }).then(function () {
@@ -2743,13 +2762,97 @@ function screenCalc() {
 }
 
 /* ---------- خريطة الشاشات والبدء ---------- */
+/* ---------- قائمة الفواتير ---------- */
+var InvList = { from: '', to: '', status: '' };
+
+function screenInvoices() {
+  if (!InvList.from) { InvList.from = monthStart(); InvList.to = todayStr(); }
+  var h = '<div class="card"><h2>الفواتير</h2>' +
+    '<div class="hint">كل فواتير البيع — اضغط على الفاتورة تفتحها، ومنها «تعديل الفاتورة».</div>' +
+    '<div class="row2"><div><label>من</label><input id="il-from" type="date" value="' + esc(InvList.from) + '"></div>' +
+    '<div><label>إلى</label><input id="il-to" type="date" value="' + esc(InvList.to) + '"></div></div>' +
+    '<div class="row2"><div><label>الحالة</label><select id="il-status">' +
+    ['', 'معتمدة', 'ملغاة'].map(function (v) {
+      return '<option value="' + v + '"' + (InvList.status === v ? ' selected' : '') + '>' + (v || 'الكل') + '</option>';
+    }).join('') + '</select></div>' +
+    '<div><label>&nbsp;</label><button class="btn secondary" onclick="loadInvoices()">عرض</button></div></div>' +
+    '<div class="btn-row">' +
+    '<button class="btn secondary" onclick="invQuick(0)">اليوم</button>' +
+    '<button class="btn secondary" onclick="invQuick(1)">آخر ٧ أيام</button>' +
+    '<button class="btn secondary" onclick="invQuick(2)">الشهر كله</button></div>' +
+    '<div id="il-box" class="empty">جارٍ التحميل…</div></div>';
+  setTimeout(loadInvoices, 0);
+  return h;
+}
+
+function invQuick(k) {
+  var d = new Date();
+  function back(n) { var x = new Date(d.getTime() - n * 86400000); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  InvList.to = localDate();
+  InvList.from = k === 0 ? localDate() : (k === 1 ? back(6) : monthStart());
+  var f = document.getElementById('il-from'), t = document.getElementById('il-to');
+  if (f) f.value = InvList.from;
+  if (t) t.value = InvList.to;
+  loadInvoices();
+}
+
+function loadInvoices() {
+  var box = document.getElementById('il-box');
+  if (!box) return;
+  InvList.from = (document.getElementById('il-from') || {}).value || InvList.from;
+  InvList.to = (document.getElementById('il-to') || {}).value || InvList.to;
+  InvList.status = (document.getElementById('il-status') || {}).value || '';
+  box.className = 'empty';
+  box.innerHTML = 'جارٍ التحميل…';
+  call('sales.list', { from: InvList.from, to: InvList.to }).then(function (rows) {
+    rows = rows || [];
+    if (InvList.status) rows = rows.filter(function (r) { return r['الحالة'] === InvList.status; });
+    var tTotal = 0, tPaid = 0, tRemain = 0, tProfit = 0;
+    for (var i = 0; i < rows.length; i++) {
+      tTotal += num(rows[i]['إجمالي الفاتورة']);
+      tPaid += num(rows[i]['المدفوع']);
+      tRemain += num(rows[i]['المتبقي']);
+      if (rows[i]['الحالة'] !== 'ملغاة') tProfit += num(rows[i]['الربح']);
+    }
+    var h = '<div class="kpis">' + kpi('عدد الفواتير', String(rows.length)) +
+      kpi('إجمالي المبيعات', money(tTotal)) + kpi('المتبقي على العملاء', money(tRemain), tRemain > 0 ? 'warn' : 'good') +
+      kpi('إجمالي الربح', money(tProfit), tProfit < 0 ? 'bad' : 'good') + '</div>';
+    if (!rows.length) {
+      box.className = '';
+      box.innerHTML = h + '<div class="empty">مفيش فواتير في الفترة دي</div>';
+      return;
+    }
+    h += '<div class="scroll-x"><table><tr><th>الفاتورة</th><th>التاريخ</th><th>العميل</th>' +
+      '<th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الربح</th><th>الحالة</th></tr>' +
+      rows.map(function (r) {
+        var cancelled = r['الحالة'] === 'ملغاة';
+        var p = num(r['الربح']);
+        return '<tr onclick="openInvoice(\'' + esc(r['رقم الفاتورة']) + '\')"' + (cancelled ? ' style="opacity:.55"' : '') + '>' +
+          '<td>' + esc(r['رقم الفاتورة']) + '</td>' +
+          '<td>' + esc(String(r['التاريخ']).slice(0, 10)) + '</td>' +
+          '<td>' + esc(r['العميل']) + '</td>' +
+          '<td class="num">' + fmt(r['إجمالي الفاتورة']) + '</td>' +
+          '<td class="num">' + fmt(r['المدفوع']) + '</td>' +
+          '<td class="num" style="color:' + (num(r['المتبقي']) > 0 ? '#b00020' : '#0f5132') + '">' + fmt(r['المتبقي']) + '</td>' +
+          '<td class="num" style="color:' + (p < 0 ? '#b00020' : '#0f5132') + '">' + (p < 0 ? '- ' + fmt(Math.abs(p)) : fmt(p)) + '</td>' +
+          '<td class="small">' + esc(r['الحالة']) + '</td></tr>';
+      }).join('') + '</table></div>' +
+      '<div class="hint">اضغط على أي فاتورة تفتحها. عايز تعدّلها؟ من داخل الفاتورة اضغط «تعديل الفاتورة».</div>';
+    box.className = '';
+    box.innerHTML = h;
+  }).catch(function (e) {
+    box.className = '';
+    box.innerHTML = '<div class="hint">' + esc(e.message) + '</div>';
+  });
+}
+
 var SCREENS = {
   home: screenHome, sale: screenSale, purchase: screenPurchase, receipt: screenReceipt,
   payment: screenPayment, expense: screenExpense, stock: screenStock, items: screenItems,
   customers: screenCustomers, customer: screenCustomer, suppliers: screenSuppliers,
   supplier: screenSupplier, cash: screenCash, reports: screenReports, settings: screenSettings,
   invoice: screenInvoice, invoiceEdit: screenInvoiceEdit, cashier: screenCashier, retail: screenRetail,
-  calc: screenCalc
+  invoices: screenInvoices, calc: screenCalc
 };
 
 (function init() {
