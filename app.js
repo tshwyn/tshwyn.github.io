@@ -225,7 +225,7 @@ function stampBar() {
     txt = 'آخر تحديث ' + clockTime(S_LAST);
   }
   return '<div class="' + cls + '" id="stamp-bar"><span>' + esc(txt) + '</span>' +
-    '<button type="button" onclick="refreshNow()" title="تحديث">↻</button></div>';
+    '<button type="button" onclick="refreshNow()">تحديث</button></div>';
 }
 function stampRender() {
   var el = document.getElementById('stamp-bar');

@@ -204,5 +204,6 @@
 .stamp.stale { background: #fff4e5; color: #8a5a00; }
 .stamp.pend { background: #e8f4ff; color: #0b5394; }
 .stamp.busy { opacity: .7; }
-.stamp button { border: 0; background: transparent; color: inherit; font-size: 16px;
-  line-height: 1; padding: 2px 6px; cursor: pointer; }
+.stamp button { border: 1px solid currentColor; background: transparent; color: inherit;
+  font-size: 11px; line-height: 1; padding: 3px 10px; border-radius: 12px; cursor: pointer;
+  font-family: inherit; }
