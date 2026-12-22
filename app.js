@@ -488,6 +488,52 @@ function openInvoice(no) {
   }, function (e) { toast(e.message, true); });
 }
 
+function openInvoiceCancel(no) {
+  openModal('<h2>إلغاء الفاتورة ' + esc(no) + '</h2>' +
+    '<div class="hint">الفاتورة هتفضل في السجل بحالة «ملغاة»، والمخزون والخزينة ورصيد العميل هيرجعوا زي ما كانوا قبلها. ده الخيار الآمن لو عايز تحتفظ بالأثر.</div>' +
+    '<button class="btn" onclick="doInvoiceCancel(\'' + esc(no) + '\')">تأكيد الإلغاء</button>' +
+    '<button class="btn ghost" onclick="closeModal()">رجوع</button>');
+}
+
+function doInvoiceCancel(no) {
+  call('sales.cancel', { invoice: no }).then(function () {
+    closeModal();
+    toast('الفاتورة ' + no + ' اتلغت');
+    return loadAll();
+  }).then(function () { openInvoice(no); }).catch(function (e) { toast(e.message, true); });
+}
+
+function openInvoiceDelete(no) {
+  openModal('<h2 style="color:#b00020">حذف الفاتورة ' + esc(no) + ' نهائيًا</h2>' +
+    '<div class="hint">هيتم مسح الفاتورة وبنودها، والكميات ترجع للمخزون، وتتشال قيود الخزينة والمصروفات المرتبطة بيها، ويرجع رصيد العميل زي ما كان قبلها. الحذف مايترجعش.</div>' +
+    '<div class="hint">لو فيه تحصيل مسجل على الفاتورة، لازم تحذفه الأول من كشف حساب العميل — أو تستخدم «إلغاء» بدل الحذف.</div>' +
+    '<button class="btn" style="background:#b00020" onclick="doInvoiceDelete(\'' + esc(no) + '\')">أيوه، احذف نهائي</button>' +
+    '<button class="btn ghost" onclick="closeModal()">رجوع</button>');
+}
+
+function doInvoiceDelete(no) {
+  call('sales.delete', { invoice: no }).then(function () {
+    closeModal();
+    toast('الفاتورة ' + no + ' اتحذفت');
+    return loadAll();
+  }).then(function () { go('invoices'); }).catch(function (e) { toast(e.message, true); });
+}
+
+function deleteReceipt(id, code) {
+  openModal('<h2>حذف التحصيل</h2>' +
+    '<div class="hint">هيتشال التحصيل وقيد الخزينة المرتبط بيه، ويرجع رصيد العميل زي ما كان قبله.</div>' +
+    '<button class="btn" style="background:#b00020" onclick="doDeleteReceipt(\'' + esc(id) + '\',\'' + esc(code) + '\')">أيوه، احذفه</button>' +
+    '<button class="btn ghost" onclick="closeModal()">رجوع</button>');
+}
+
+function doDeleteReceipt(id, code) {
+  call('receipts.delete', { id: id }).then(function () {
+    closeModal();
+    toast('التحصيل اتحذف');
+    return loadAll();
+  }).then(function () { go('customer', { code: code }); }).catch(function (e) { toast(e.message, true); });
+}
+
 function screenInvoice() {
   var data = S.params.data;
   if (!data) return '<div class="card">لا توجد فاتورة</div>';
@@ -495,11 +541,13 @@ function screenInvoice() {
   var h = '<div class="card"><h2>' + esc(st['اسم التشوين'] || 'تشوين مواد البناء') + '</h2>' +
     (st['رقم تليفون المحل'] ? '<div class="small" dir="ltr">' + esc(st['رقم تليفون المحل']) + '</div>' : '') +
     '<div class="small">فاتورة بيع رقم ' + esc(inv['رقم الفاتورة']) + ' — ' + esc(String(inv['التاريخ']).slice(0, 10)) + '</div>' +
-    '<div class="small">العميل: ' + esc(inv['العميل']) + (data.customer ? ' — ' + esc(data.customer['الهاتف']) : '') + '</div>' +
+    '<div class="small">العميل: ' + (data.customer ? esc(data.customer['الاسم']) : 'نقدي') +
+      (data.customer && data.customer['الهاتف'] ? ' — تليفون: <span dir="ltr">' + esc(data.customer['الهاتف']) + '</span>' : '') +
+      (data.customer ? ' <span style="opacity:.55">(' + esc(inv['العميل']) + ')</span>' : '') + '</div>' +
     '<div class="scroll-x" style="margin-top:10px"><table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th>' +
     '<th>السعر</th><th>الإجمالي</th></tr>' +
     lines.map(function (l) {
-      return '<tr><td>' + esc(l['كود الصنف']) + '</td><td class="num">' + fmt(l['الكمية']) + '</td><td>' +
+      return '<tr><td>' + esc(itemNameOf(l['كود الصنف'])) + '</td><td class="num">' + fmt(l['الكمية']) + '</td><td>' +
         esc(l['وحدة البيع']) + '</td><td class="num">' + fmt(l['سعر الوحدة']) + '</td><td class="num">' +
         fmt(l['إجمالي المواد']) + '</td></tr>';
     }).join('') + '</table></div>' +
@@ -521,9 +569,12 @@ function screenInvoice() {
     '<button class="btn" onclick="window.print()">طباعة / PDF</button>' +
     (data.customer && data.customer['الهاتف'] ? '<button class="btn secondary" onclick="waCustomer(\'' + esc(inv['العميل']) + '\')">واتساب العميل</button>' : '') +
     (can('sales.create') ? '<button class="btn secondary" onclick="openInvoiceEdit(\'' + esc(inv['رقم الفاتورة']) + '\')">تعديل الفاتورة</button>' : '') +
+    (can('sales.cancel') ? '<button class="btn secondary" onclick="openInvoiceCancel(\'' + esc(inv['رقم الفاتورة']) + '\')">إلغاء الفاتورة</button>' : '') +
+    (can('sales.cancel') ? '<button class="btn secondary" style="background:#b00020;color:#fff" onclick="openInvoiceDelete(\'' + esc(inv['رقم الفاتورة']) + '\')">حذف الفاتورة</button>' : '') +
     '<button class="btn secondary" onclick="go(\'invoices\')">كل الفواتير</button>' +
     '<button class="btn secondary" onclick="go(\'home\')">رجوع</button></div>' +
-    '<div class="hint">لحفظ PDF من الهاتف: اضغط طباعة ثم اختر «حفظ كـ PDF».</div></div>';
+    '<div class="hint">لحفظ PDF من الهاتف: اضغط طباعة ثم اختر «حفظ كـ PDF».</div>' +
+    '<div class="hint">«إلغاء» بيسيب الفاتورة في السجل بحالة «ملغاة» وبيرجّع المخزون والفلوس ورصيد العميل زي ما كانوا — من غير ما تتمسح. «حذف» بيمسح الفاتورة نهائيًا ويرجّع نفس الحاجات، ومش بيرجع بعد كده.</div></div>';
   return h;
 }
 function trow(k, v, big) {
@@ -1836,15 +1887,24 @@ function screenCustomer() {
   setTimeout(function () {
     cachedCall('customers.statement', { code: code }, function (res) {
       var rows = res.rows || [];
+      var sm = res.summary || {};
       var html = shopHeader() + '<div class="kpis">' + kpi('العميل', res.customer['الاسم']) +
+        (res.customer['الهاتف'] ? kpi('التليفون', res.customer['الهاتف']) : '') +
+        kpi('عدد الفواتير', String(num(sm.invoices))) +
+        kpi('إجمالي الفواتير', money(num(sm.sales))) +
+        kpi('إجمالي المدفوع', money(num(sm.paid)), 'good') +
+        (num(sm.returns) ? kpi('المرتجعات', money(num(sm.returns)), 'warn') : '') +
         kpi('المستحق', money(res.balance), res.balance > 0 ? 'warn' : 'good') + '</div>' +
-        '<div class="scroll-x" style="margin-top:10px"><table><tr><th>التاريخ</th><th>البيان</th>' +
-        '<th>مدين</th><th>دائن</th><th>الرصيد</th></tr>' +
+        '<div class="scroll-x" style="margin-top:10px"><table><tr><th>التاريخ</th><th>البيان والأصناف</th>' +
+        '<th>مدين</th><th>دائن</th><th>الرصيد</th><th></th></tr>' +
         rows.map(function (r) {
+          var extra = r.details ? '<div class="small" style="color:#0f5132">' + esc(r.details) + '</div>' : '';
+          var del = (r.type === 'تحصيل' && r.refId && can('receipts.create'))
+            ? '<button class="btn ghost" style="font-size:11px;padding:2px 8px" onclick="deleteReceipt(\'' + esc(r.refId) + '\',\'' + esc(code) + '\')">حذف</button>' : '';
           return '<tr><td>' + esc(r.date) + '</td><td>' + esc(r.type) + '<div class="small">' + esc(r.ref) +
-            '</div></td><td class="num">' + (num(r.debit) ? fmt(r.debit) : '') + '</td>' +
+            '</div>' + extra + '</td><td class="num">' + (num(r.debit) ? fmt(r.debit) : '') + '</td>' +
             '<td class="num">' + (num(r.credit) ? fmt(r.credit) : '') + '</td>' +
-            '<td class="num">' + fmt(r.balance) + '</td></tr>';
+            '<td class="num">' + fmt(r.balance) + '</td><td>' + del + '</td></tr>';
         }).join('') + '</table></div>';
       var box = document.getElementById('st-box');
       if (box) { box.className = ''; box.innerHTML = html; }
