@@ -2553,7 +2553,7 @@ function screenSettings() {
     '<div class="hint" style="text-align:center;margin-bottom:10px">صورة التشوين — تظهر هنا وفي شاشة الدخول والهيدر</div>';
   for (var i = 0; i < keys.length; i++) {
     var k = keys[i];
-    if (k === 'اسم التشوين' || k === 'العملة' || k.indexOf('تليفون') >= 0 || k.indexOf('نقل') >= 0 || k.indexOf('معامل') >= 0 || k.indexOf('لودر') >= 0 ||
+    if (k === 'اسم التشوين' || k === 'العملة' || k.indexOf('تليفون') >= 0 || k.indexOf('نقل') >= 0 || k.indexOf('معامل') >= 0 || k.indexOf('مقاس') >= 0 || k.indexOf('لودر') >= 0 ||
         k.indexOf('المخزون') >= 0 || k.indexOf('الناقل') >= 0 || k.indexOf('التكلفة') >= 0) {
       h += '<label>' + esc(k) + '</label><input id="set-' + i + '" data-key="' + esc(k) + '" value="' + esc(st[k]) + '">';
     }
