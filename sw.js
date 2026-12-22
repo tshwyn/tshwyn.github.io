@@ -1,9 +1,16 @@
 /* service worker: تثبيت التطبيق + تشغيل أساسي بدون نت. بيانات التشغيل لا تُخزَّن أبدًا. */
-const CACHE = 'depot-static-v26';
+const CACHE = 'depot-static-v27';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'pin.js', 'manifest.json', 'icon.svg', 'avatar.jpg'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    /* بنجيب الملفات من الشبكة مباشرة (من غير كاش المتصفح) عشان أي تحديث يبان فورًا */
+    return Promise.all(FILES.map(function (f) {
+      return fetch(new Request(f, { cache: 'no-store' })).then(function (r) {
+        if (r && (r.ok || r.type === 'opaque')) return c.put(f, r);
+      }).catch(function () {});
+    }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
@@ -32,7 +39,7 @@ self.addEventListener('fetch', function (e) {
 
   /* الملفات الثابتة: من الكاش وبنحدّثها في الخلفية */
   e.respondWith(caches.match(req).then(function (cached) {
-    const net = fetch(req).then(function (res) {
+    const net = fetch(new Request(req, { cache: 'no-store' })).then(function (res) {
       if (res && res.status === 200) {
         const copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(req, copy); });
