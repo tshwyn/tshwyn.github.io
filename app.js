@@ -839,11 +839,11 @@ function defaultUnit(item, usage) {
   for (var i = 0; i < us.length; i++) if (us[i][col] === 'نعم') return us[i]['الوحدة'];
   return item['وحدة المخزون'];
 }
-var LOAD_UNITS = ['عزاقة', 'كاريتا', 'جرار كبير'];
+var LOAD_UNITS = ['كريتة', 'عزاقة', 'جرار كبير'];
 function loadUnitKey(name) {
   var u = String(name || '');
   if (u === 'عزاقة' || u === 'عزاقه') return 'مقاس العزاقة (م³)';
-  if (u === 'كاريتا' || u === 'كاريتة' || u === 'كارتة') return 'مقاس الكاريتا (م³)';
+  if (u === 'كريتة' || u === 'كريته' || u === 'كاريتة' || u === 'كاريتا' || u === 'كارتة') return 'مقاس الكريتة (م³)';
   if (u === 'جرار كبير' || u === 'الجرار الكبير') return 'مقاس الجرار الكبير (م³)';
   return '';
 }
@@ -1080,10 +1080,12 @@ function saleItemChange() {
   var sel = document.getElementById('sl-unit');
   var du;
   if (isLoadItem(item)) {
-    sel.innerHTML = LOAD_UNITS.map(function (n) {
+    var opts = LOAD_UNITS.map(function (n) {
       var sz = loadUnitSize(n);
       return '<option value="' + esc(n) + '">' + esc(n) + (sz > 0 ? ' — ' + fmt(sz) + ' م³' : ' — المقاس مش محدد') + '</option>';
-    }).join('');
+    });
+    opts.push('<option value="' + esc(item['وحدة المخزون']) + '">بالمتر (' + esc(item['وحدة المخزون']) + ')</option>');
+    sel.innerHTML = opts.join('');
     du = LOAD_UNITS[0];
   } else {
     sel.innerHTML = units.map(function (u) {
