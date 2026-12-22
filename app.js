@@ -393,6 +393,7 @@ function loadAll() {
     S.loaded = true;
     S_LAST = c.t;
     render();
+    try { window.__depotDataAt = Math.round(performance.now()); } catch (e) {}
   }
   var was = S.loaded ? JSON.stringify(S.d) : '';
   return call('bootstrap', {}).then(function (d) {
@@ -407,6 +408,7 @@ function loadAll() {
     if (was && !safeToRerender()) { S_PENDING = true; stampRender(); return d; }
     S_PENDING = false;
     render();
+    try { window.__depotDataAt = Math.round(performance.now()); } catch (e) {}
     return d;
   });
 }
@@ -3024,6 +3026,7 @@ var SCREENS = {
     S.token = saved;
     render();
     loadAll().catch(function () {
+      if (S.loaded) { toast('مفيش نت — بتعرض آخر نسخة محفوظة', true); stampRender(); return; }
       S.token = ''; localStorage.removeItem('depot_token'); render();
     });
   } else {
